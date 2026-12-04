@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, port/emby-4.10-stable ]
   pull_request:
   workflow_dispatch:
 
@@ -16,6 +16,46 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+
+      # 插件依赖 Emby 服务端程序集（专有 DLL，不进版本库）。构建前从
+      # Emby 官方发布物（MediaBrowser/Emby.Releases，tag 即 targetAbi
+      # 4.10.2.0，与 csproj 期望完全一致）下载服务端 deb，
+      # 解出插件所需的 7 个程序集放到 lib/emby/。版本由 tag 锁定。
+      - name: Prepare Emby SDK
+        run: |
+          set -euo pipefail
+          # 解析当前 targetAbi（Emby.Releases 的 release tag）
+          ABI=$(sed -n 's/.*targetAbi.*"\(public-ip-[a-z0-9]*\)".*/\1/p' manifest.json | head -1)
+          [ -n "$ABI" ] || { echo "cannot resolve targetAbi from manifest.json"; exit 1; }
+          echo "targetAbi=$ABI"
+          DEB="emby-server-deb_${ABI}_amd64.deb"
+          echo "downloading $DEB ..."
+          curl -fL --retry 5 --retry-delay 3 \
+            -o /tmp/emby.deb \
+            "https://github.com/MediaBrowser/Emby.Releases/releases/download/${ABI}/${DEB}"
+          ls -la /tmp/emby.deb
+          # 解 deb（ar 包 -> data.tar.*），提出需要的 DLL
+          TMP=$(mktemp -d)
+          cd "$TMP"
+          ar x /tmp/emby.deb
+          DATA=$(ls data.tar.* 2>/dev/null | head -1)
+          [ -n "$DATA" ] || { echo "no data archive in deb"; exit 1; }
+          tar xf "$DATA"
+          mkdir -p "$GITHUB_WORKSPACE/lib/emby"
+          for dll in MediaBrowser.Model MediaBrowser.Controller MediaBrowser.Common \
+                     Emby.Naming Emby.Media.Model Emby.Web.GenericEdit Emby.Providers; do
+            p=$(find . -name "$dll.dll" -print -quit)
+            if [ -n "$p" ]; then
+              cp "$p" "$GITHUB_WORKSPACE/lib/emby/"
+              echo "  + $dll.dll"
+            else
+              echo "  !! missing $dll.dll" >&2
+            fi
+          done
+          echo "--- lib/emby contents ---"
+          ls -la "$GITHUB_WORKSPACE/lib/emby/"
+          find "$GITHUB_WORKSPACE/lib/emby" -name '*.dll' | wc -l
+          rm -rf "$TMP"
 
       - name: Build
         run: dotnet build -c Release StrmAssistant.sln
