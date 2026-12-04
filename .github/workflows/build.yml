@@ -24,8 +24,8 @@ jobs:
       - name: Prepare Emby SDK
         run: |
           set -euo pipefail
-          # 解析当前 targetAbi（Emby.Releases 的 release tag）
-          ABI=$(sed -n 's/.*targetAbi.*"\(public-ip-[a-z0-9]*\)".*/\1/p' manifest.json | head -1)
+          # 解析当前 targetAbi（Emby.Releases 的 release tag）；python 更稳
+          ABI=$(python3 -c "import json; print(json.load(open('manifest.json'))[0]['versions'][0]['targetAbi'])")
           [ -n "$ABI" ] || { echo "cannot resolve targetAbi from manifest.json"; exit 1; }
           echo "targetAbi=$ABI"
           DEB="emby-server-deb_${ABI}_amd64.deb"
