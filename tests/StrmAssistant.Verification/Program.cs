@@ -53,6 +53,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "ModAvailability", ModAvailabilityTests.Run);
             RunGroup(runner, "J16ProxyContentType", J16ProxyContentTypeTests.Run);
             RunGroup(runner, "QueueDispatch", QueueDispatchTests.Run);
+            RunGroup(runner, "WorkerStopSignal", WorkerStopSignalTests.Run);
 
             return runner.Finish();
         }

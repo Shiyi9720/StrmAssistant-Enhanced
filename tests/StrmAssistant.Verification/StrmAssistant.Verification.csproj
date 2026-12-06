@@ -40,6 +40,7 @@
     <Compile Include="..\..\StrmAssistant\Common\MediaInfoQueueAdmission.cs" Link="src\MediaInfoQueueAdmission.cs" />
     <Compile Include="..\..\StrmAssistant\Common\AsyncSemaphore.cs" Link="src\AsyncSemaphore.cs" />
     <Compile Include="..\..\StrmAssistant\Common\QueueDispatch.cs" Link="src\QueueDispatch.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\WorkerStopSignal.cs" Link="src\WorkerStopSignal.cs" />
     <Compile Include="..\..\StrmAssistant\Common\LogLimiter.cs" Link="src\LogLimiter.cs" />
     <Compile Include="..\..\StrmAssistant\Common\LibraryScopeParser.cs" Link="src\LibraryScopeParser.cs" />
     <Compile Include="..\..\StrmAssistant\Common\DoubanRatingPruner.cs" Link="src\DoubanRatingPruner.cs" />

@@ -895,8 +895,10 @@ namespace StrmAssistant.IntroSkip
             _staleCleanupTimer?.Dispose();
             _staleCleanupTimer = null;
 
-            if (QueueManager.IntroSkipTokenSource is null) return;
-            QueueManager.IntroSkipTokenSource.Cancel();
+            // Stop through the restart handshake (P1-7): a bare token cancel here loses the
+            // worker when the feature is turned on again while the old task is still winding
+            // down. See QueueManager.StopIntroSkipWorker.
+            QueueManager.StopIntroSkipWorker();
         }
     }
 }
