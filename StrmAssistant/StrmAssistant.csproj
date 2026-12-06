@@ -45,7 +45,6 @@
       exactly the duplicate-type problem. All dependency DLLs are deployed next to the plugin.
     -->
     <PackageReference Include="HarmonyX" Version="2.16.1" />
-    <PackageReference Include="System.Runtime.Loader" Version="4.3.0" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
