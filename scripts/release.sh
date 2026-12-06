@@ -69,6 +69,13 @@ export PATH="$HOME/.dotnet:$PATH"
 dotnet build -c Release "$PROJ" 2>&1 | grep -E "error|Build succeeded" | tail -3
 ls "$OUT/StrmAssistantLite.dll" >/dev/null || { echo "构建产物缺失"; exit 1; }
 
+# 2b. 验证门禁：验证工程不全绿就不打包，也不发版。
+echo "==> 验证"
+if ! dotnet run -c Release --project tests/StrmAssistant.Verification; then
+  echo "验证工程未通过，中止发布（未产出包）" >&2
+  exit 1
+fi
+
 # 3. 打包（两种布局：插件目录布局 + 目录源布局）
 echo "==> 打包"
 rm -rf "$DIST/plugins"; mkdir -p "$DIST/plugins/StrmAssistantLite.deps" "$DIST/plugins/zh" "$DIST/plugins/zh-hant"
