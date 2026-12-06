@@ -64,6 +64,7 @@
     <Compile Include="..\..\StrmAssistant\Common\DiscMainVideoResolver.cs" Link="src\DiscMainVideoResolver.cs" />
     <Compile Include="..\..\StrmAssistant\Common\ProxyApi.cs" Link="src\ProxyApi.cs" />
     <Compile Include="..\..\StrmAssistant\Common\CommonUtility.cs" Link="src\CommonUtility.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\EmbyWebAssetLocator.cs" Link="src\EmbyWebAssetLocator.cs" />
     <Compile Include="..\..\StrmAssistant\Properties\SatelliteResourceManager.cs" Link="src\SatelliteResourceManager.cs" />
   </ItemGroup>
 

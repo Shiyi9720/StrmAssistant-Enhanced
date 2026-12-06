@@ -55,6 +55,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "QueueDispatch", QueueDispatchTests.Run);
             RunGroup(runner, "WorkerStopSignal", WorkerStopSignalTests.Run);
             RunGroup(runner, "CustomFfprobeIntegrity", CustomFfprobeIntegrityTests.Run);
+            RunGroup(runner, "EmbyWebAsset", EmbyWebAssetTests.Run);
 
             return runner.Finish();
         }

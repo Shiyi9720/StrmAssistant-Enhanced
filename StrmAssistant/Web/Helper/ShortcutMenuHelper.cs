@@ -14,7 +14,6 @@ namespace StrmAssistant.Web.Helper
 
         public static MemoryStream StrmAssistantJs { get; private set; }
 
-        private static string _shortcutsJs;
         private static string _injectShortcutCommand;
 
         /// <summary>
@@ -23,7 +22,7 @@ namespace StrmAssistant.Web.Helper
         /// </summary>
         public static string GetShortcutsScript()
         {
-            return (_shortcutsJs ?? string.Empty) + (_injectShortcutCommand ?? string.Empty) +
+            return EmbyWebAssetProvider.GetShortcutsModule() + (_injectShortcutCommand ?? string.Empty) +
                    GetHiddenBoxSetsStateScript() + GetIntroRedetectStateScript() +
                    GetSplitMultiVersionStateScript() + GetShortcutMenuStateScript() +
                    UiEnhancementScript.Get();
@@ -183,29 +182,24 @@ namespace StrmAssistant.Web.Helper
             return buffered;
         }
 
-        /// <summary>Loads the two embedded scripts and applies the shortcut menu patch.</summary>
+        /// <summary>Loads the plugin's own script and applies the shortcut menu patch.</summary>
         private static void LoadEmbeddedScripts(IServerConfigurationManager configurationManager)
         {
             StrmAssistantJs = GetResourceStream("strmassistant.js");
+            EmbyWebAssetProvider.Initialize(configurationManager);
             ModifyShortcutMenu(configurationManager);
-        }
-
-        /// <summary>Convenience wrapper: reads an embedded text resource completely.</summary>
-        private static string ReadEmbeddedText(string resourceName)
-        {
-            var resourceStream = GetResourceStream(resourceName);
-
-            resourceStream.Seek(0, SeekOrigin.Begin);
-
-            using (var reader = new StreamReader(resourceStream))
-            {
-                return reader.ReadToEnd();
-            }
         }
 
         private static void ModifyShortcutMenu(IServerConfigurationManager configurationManager)
         {
-            var shortcutsJs = ReadEmbeddedText("shortcuts.js");
+            var shortcutsJs = EmbyWebAssetProvider.GetShortcutsModule();
+
+            if (string.IsNullOrEmpty(shortcutsJs))
+            {
+                Plugin.Instance?.Logger?.Error(
+                    $"{nameof(ShortcutMenuHelper)} - Emby's shortcut module is unavailable, " +
+                    "the shortcut menu commands will not be registered");
+            }
 
             var injectShortcutCommand = @"
 const strmAssistantExtendedCommands = function () {
@@ -478,7 +472,6 @@ setTimeout(() => {
 
             var dataExplorer2Assembly = AppDomain.CurrentDomain.GetAssemblies()
                 .FirstOrDefault(a => a.GetName().Name == "Emby.DataExplorer2");
-            _shortcutsJs = shortcutsJs;
             _injectShortcutCommand = injectShortcutCommand;
             ModifiedShortcutsString = GetShortcutsScript();
 
