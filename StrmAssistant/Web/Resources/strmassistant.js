@@ -194,12 +194,19 @@
                     url: deleteApi,
                     data: {},
                     contentType: "application/json"
+                }).then(function (result) {
+                    const locale = globalize.getCurrentLocale().toLowerCase();
+                    if (result && result.Success) {
+                        const confirmMessage = (locale === 'zh-cn') ? '\u5220\u9664\u7248\u672C\u6210\u529F' :
+                            (['zh-hk', 'zh-tw'].includes(locale) ? '\u524A\u9664\u7248\u672C\u6210\u529F' : 'Delete Version Success');
+                        toast(confirmMessage);
+                        return;
+                    }
+                    toast((result && result.Message) ? result.Message : 'Delete Version Failed');
+                }, function () {
+                    toast('Delete Version Failed');
                 }).finally(() => {
                     loading.hide();
-                    const locale = globalize.getCurrentLocale().toLowerCase();
-                    const confirmMessage = (locale === 'zh-cn') ? '\u5220\u9664\u7248\u672C\u6210\u529F' : 
-                        (['zh-hk', 'zh-tw'].includes(locale) ? '\u524A\u9664\u7248\u672C\u6210\u529F' : 'Delete Version Success');
-                    toast(confirmMessage);
                 });
             }
         },

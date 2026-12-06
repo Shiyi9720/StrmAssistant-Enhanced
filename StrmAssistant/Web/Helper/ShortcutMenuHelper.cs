@@ -257,7 +257,8 @@ const strmAssistantCommandSource = {
             }
             if ((options.items[0].Type === 'Movie' || options.items[0].Type === 'Episode') &&
                  options.items[0].CanDelete && options.mediaSourceId &&
-                 options.items[0].MediaSources && options.items[0].MediaSources.length > 1) {
+                 options.items[0].MediaSources && options.items[0].MediaSources.length > 1 &&
+                 (options.user && options.user.Policy.IsAdministrator || false)) {
                 result.push({
                     name: cjk
                         ? this.globalize.translate('Delete') + this.globalize.translate('Version')

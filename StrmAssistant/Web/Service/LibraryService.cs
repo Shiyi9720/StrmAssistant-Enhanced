@@ -40,18 +40,27 @@ namespace StrmAssistant.Web.Service
             return ItemIdResolver.TryGet(_libraryManager, requestId, action);
         }
 
-        public void Any(DeleteVersion request)
+        public object Any(DeleteVersion request)
         {
+            // Administrator only. The check runs before the item is resolved so that a refused
+            // request cannot delete a file, an item or a metadata folder.
+            var decision = RequireAdministrator("DeleteVersion", out var user);
+
+            if (decision != RequestAuthorization.AccessDecision.Allowed)
+            {
+                return new DeleteVersionResponse { Message = Refuse("DeleteVersion", decision) };
+            }
+
             var item = ResolveRequestItem(request?.Id, "DeleteVersion");
 
             if (!IsDeletableVersion(item))
             {
-                return;
+                return new DeleteVersionResponse { Message = "该条目没有可删除的版本。" };
             }
 
-            if (!CanDeleteItem(item))
+            if (!CanDeleteItem(item, user))
             {
-                return;
+                return new DeleteVersionResponse { Message = "没有权限删除该条目。" };
             }
 
             var deleteItems = new List<BaseItem>();
@@ -73,6 +82,8 @@ namespace StrmAssistant.Web.Service
 
                 DeleteMetadataFolder(item);
             }
+
+            return new DeleteVersionResponse { Success = true };
         }
 
         /// <summary>True for a movie or episode that has a file behind one of its versions.</summary>
@@ -87,16 +98,15 @@ namespace StrmAssistant.Web.Service
             return video.GetAlternateVersionIds().Count > 0;
         }
 
-        /// <summary>True when the user may delete the item.</summary>
-        private bool CanDeleteItem(BaseItem item)
+        /// <summary>
+        /// True when the user may delete the item. Without a known identity the answer is no:
+        /// falling back to the item's own flag would let an unidentified request delete files.
+        /// </summary>
+        private bool CanDeleteItem(BaseItem item, User user)
         {
-            var user = GetUserForRequest(null);
-            var collectionFolders = _libraryManager.GetCollectionFolders(item);
+            if (user is null) return false;
 
-            if (user is null)
-            {
-                return item.CanDelete();
-            }
+            var collectionFolders = _libraryManager.GetCollectionFolders(item);
 
             return item.CanDelete(user, collectionFolders);
         }
