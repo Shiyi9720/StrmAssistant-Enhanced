@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.1.4
+
+新增 SkipDB.tv 片头片尾数据源（默认关闭）。
+
+- 在现有 IntroDb 双源（introdb.app → theintrodb.org）之后新增 SkipDB.tv 作为第三数据源，仅在启用后查询；任何网络/解析异常静默降级为「无数据」，不影响原有双源与指纹检测
+- 新增独立选项组 SkipDbOptions：启用开关（默认关闭）、可选 API Key（留空走公开读取、填了以 X-API-Key 发送）、时长智能平移、out-of-range 丢弃、置信度阈值、缓存天数，默认值与 IntroDb 对应项一致（50 / 30）
+- SkipDB 的置信度阈值与缓存天数独立于 IntroDb 调节；recap/preview 忽略，outro 缺结束映射为开放结尾
+- 本版为本地构建验证版，尚未发布 GitHub Release
+
 ## 1.1.3
 
 对齐 Emby 4.10.3 的重新构建版。

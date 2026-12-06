@@ -26,6 +26,7 @@
     <Compile Include="..\..\StrmAssistant\Common\ExternalAudioPlan.cs" Link="src\ExternalAudioPlan.cs" />
     <Compile Include="..\..\StrmAssistant\Common\DiscoverImageProxy.cs" Link="src\DiscoverImageProxy.cs" />
     <Compile Include="..\..\StrmAssistant\Common\SourceBackoff.cs" Link="src\SourceBackoff.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\SkipDbParser.cs" Link="src\SkipDbParser.cs" />
     <Compile Include="..\..\StrmAssistant\Common\MetadataDiff.cs" Link="src\MetadataDiff.cs" />
     <Compile Include="..\..\StrmAssistant\Common\ProviderSearchKeys.cs" Link="src\ProviderSearchKeys.cs" />
     <Compile Include="..\..\StrmAssistant\Common\TagListMatcher.cs" Link="src\TagListMatcher.cs" />

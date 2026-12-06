@@ -1380,6 +1380,45 @@
   <data name="IntroDbOptions_CacheExpiryDays_How_long_lookup_results_are_reused_before_querying_IntroDb_again__Default_is_30_" xml:space="preserve">
     <value>How long lookup results are reused before querying IntroDb again. Default is 30.</value>
   </data>
+  <data name="SkipDbOptions_EditorTitle_SkipDb" xml:space="preserve">
+    <value>SkipDb</value>
+  </data>
+  <data name="SkipDbOptions_EnableSkipDb_Enable_SkipDb" xml:space="preserve">
+    <value>Enable SkipDb</value>
+  </data>
+  <data name="SkipDbOptions_EnableSkipDb_Query_the_public_SkipDb_database_as_a_fallback_source_when_IntroDb_has_no_data__IMDb_id_and_item_duration_are_sent__Default_is_OFF_" xml:space="preserve">
+    <value>Query the public SkipDb database as a fallback source when IntroDb has no data. IMDb id and item duration are sent. Default is OFF.</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbApiKey_Api_Key" xml:space="preserve">
+    <value>Api Key</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbApiKey_Optional_SkipDb_API_key_sent_as_X_API_Key_when_set__Reading_is_public_and_needs_no_key__Default_is_EMPTY_" xml:space="preserve">
+    <value>Optional SkipDb API key, sent as X-API-Key when set. Reading is public and needs no key. Default is EMPTY.</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbDurationMatching_Duration_Matching" xml:space="preserve">
+    <value>Duration Matching</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbDurationMatching_Pass_the_item_duration_to_SkipDb_so_timestamps_are_shifted_between_stream_versions__Default_is_True_" xml:space="preserve">
+    <value>Pass the item duration to SkipDb so timestamps are shifted between stream versions. Default is ON.</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbRejectOutOfRange_Reject_Out_of_Range" xml:space="preserve">
+    <value>Reject Out of Range</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbRejectOutOfRange_Discard_SkipDb_segments_whose_duration_match_is_out_of_range__Default_is_True_" xml:space="preserve">
+    <value>Discard SkipDb segments whose duration match is out of range. Default is ON.</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbConfidenceThreshold_SkipDb_Confidence_Threshold" xml:space="preserve">
+    <value>SkipDb Confidence Threshold</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbConfidenceThreshold_Ignore_SkipDb_segments_below_this_confidence_percentage__0_accepts_everything__Default_is_50_" xml:space="preserve">
+    <value>Ignore SkipDb segments below this confidence percentage; 0 accepts everything. Default is 50.</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbCacheDays_SkipDb_Cache_Days" xml:space="preserve">
+    <value>SkipDb Cache Days</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbCacheDays_How_long_SkipDb_lookup_results_are_reused_before_querying_SkipDb_again__Default_is_30_" xml:space="preserve">
+    <value>How long SkipDb lookup results are reused before querying SkipDb again. Default is 30.</value>
+  </data>
   <data name="BoxSetHomeVisibility_HideFromHome_Hide_from_Home" xml:space="preserve">
     <value>Hide from Home</value>
   </data>

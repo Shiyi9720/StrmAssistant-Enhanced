@@ -1295,6 +1295,45 @@
   <data name="IntroDbOptions_CacheExpiryDays_How_long_lookup_results_are_reused_before_querying_IntroDb_again__Default_is_30_" xml:space="preserve">
     <value>查询结果在重新请求 IntroDb 之前的复用天数。默认 30。</value>
   </data>
+  <data name="SkipDbOptions_EditorTitle_SkipDb" xml:space="preserve">
+    <value>SkipDb 补充源</value>
+  </data>
+  <data name="SkipDbOptions_EnableSkipDb_Enable_SkipDb" xml:space="preserve">
+    <value>启用 SkipDb</value>
+  </data>
+  <data name="SkipDbOptions_EnableSkipDb_Query_the_public_SkipDb_database_as_a_fallback_source_when_IntroDb_has_no_data__IMDb_id_and_item_duration_are_sent__Default_is_OFF_" xml:space="preserve">
+    <value>当 IntroDb 无数据时，查询公开的 SkipDb 数据库作为备用源。会发送 IMDb id 与条目时长。默认关闭。</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbApiKey_Api_Key" xml:space="preserve">
+    <value>API Key</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbApiKey_Optional_SkipDb_API_key_sent_as_X_API_Key_when_set__Reading_is_public_and_needs_no_key__Default_is_EMPTY_" xml:space="preserve">
+    <value>可选的 SkipDb API Key，填写后以 X-API-Key 头发送。读取是公开的，无需 Key。默认留空。</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbDurationMatching_Duration_Matching" xml:space="preserve">
+    <value>时长匹配</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbDurationMatching_Pass_the_item_duration_to_SkipDb_so_timestamps_are_shifted_between_stream_versions__Default_is_True_" xml:space="preserve">
+    <value>将条目时长传给 SkipDb，以便在不同流版本之间平移时间戳。默认开启。</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbRejectOutOfRange_Reject_Out_of_Range" xml:space="preserve">
+    <value>丢弃超出范围</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbRejectOutOfRange_Discard_SkipDb_segments_whose_duration_match_is_out_of_range__Default_is_True_" xml:space="preserve">
+    <value>丢弃时长匹配结果为 out-of-range 的 SkipDb 片段。默认开启。</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbConfidenceThreshold_SkipDb_Confidence_Threshold" xml:space="preserve">
+    <value>SkipDb 最低置信度</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbConfidenceThreshold_Ignore_SkipDb_segments_below_this_confidence_percentage__0_accepts_everything__Default_is_50_" xml:space="preserve">
+    <value>忽略置信度低于此百分比的 SkipDb 片段；0 表示接受全部。默认 50。</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbCacheDays_SkipDb_Cache_Days" xml:space="preserve">
+    <value>SkipDb 缓存有效期（天）</value>
+  </data>
+  <data name="SkipDbOptions_SkipDbCacheDays_How_long_SkipDb_lookup_results_are_reused_before_querying_SkipDb_again__Default_is_30_" xml:space="preserve">
+    <value>SkipDb 查询结果在重新请求之前的复用天数。默认 30。</value>
+  </data>
   <data name="BoxSetHomeVisibility_HideFromHome_Hide_from_Home" xml:space="preserve">
     <value>从首页隐藏</value>
   </data>

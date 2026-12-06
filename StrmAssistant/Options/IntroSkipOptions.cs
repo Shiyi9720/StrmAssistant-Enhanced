@@ -193,6 +193,9 @@ namespace StrmAssistant.Options
         [DisplayNameL("IntroDbOptions_EditorTitle_IntroDb", typeof(Resources))]
         public IntroDbOptions IntroDbOptions { get; set; } = new IntroDbOptions();
 
+        [DisplayNameL("SkipDbOptions_EditorTitle_SkipDb", typeof(Resources))]
+        public SkipDbOptions SkipDbOptions { get; set; } = new SkipDbOptions();
+
         [Browsable(false)]
         public IEnumerable<EditorSelectOption> LibraryList { get; set; }
 

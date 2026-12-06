@@ -4931,5 +4931,122 @@ namespace StrmAssistant.Properties
             }
         }
 
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_EditorTitle_SkipDb.
+        /// </summary>
+        public static string SkipDbOptions_EditorTitle_SkipDb {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_EditorTitle_SkipDb", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_EnableSkipDb_Enable_SkipDb.
+        /// </summary>
+        public static string SkipDbOptions_EnableSkipDb_Enable_SkipDb {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_EnableSkipDb_Enable_SkipDb", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_EnableSkipDb_Query_the_public_SkipDb_database_as_a_fallback_source_when_IntroDb_has_no_data__IMDb_id_and_item_duration_are_sent__Default_is_OFF_.
+        /// </summary>
+        public static string SkipDbOptions_EnableSkipDb_Query_the_public_SkipDb_database_as_a_fallback_source_when_IntroDb_has_no_data__IMDb_id_and_item_duration_are_sent__Default_is_OFF_ {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_EnableSkipDb_Query_the_public_SkipDb_database_as_a_fallback_source_when_IntroDb_has_no_data__IMDb_id_and_item_duration_are_sent__Default_is_OFF_", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbApiKey_Api_Key.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbApiKey_Api_Key {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbApiKey_Api_Key", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbApiKey_Optional_SkipDb_API_key_sent_as_X_API_Key_when_set__Reading_is_public_and_needs_no_key__Default_is_EMPTY_.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbApiKey_Optional_SkipDb_API_key_sent_as_X_API_Key_when_set__Reading_is_public_and_needs_no_key__Default_is_EMPTY_ {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbApiKey_Optional_SkipDb_API_key_sent_as_X_API_Key_when_set__Reading_is_public_and_needs_no_key__Default_is_EMPTY_", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbDurationMatching_Duration_Matching.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbDurationMatching_Duration_Matching {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbDurationMatching_Duration_Matching", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbDurationMatching_Pass_the_item_duration_to_SkipDb_so_timestamps_are_shifted_between_stream_versions__Default_is_True_.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbDurationMatching_Pass_the_item_duration_to_SkipDb_so_timestamps_are_shifted_between_stream_versions__Default_is_True_ {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbDurationMatching_Pass_the_item_duration_to_SkipDb_so_timestamps_are_shifted_between_stream_versions__Default_is_True_", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbRejectOutOfRange_Reject_Out_of_Range.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbRejectOutOfRange_Reject_Out_of_Range {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbRejectOutOfRange_Reject_Out_of_Range", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbRejectOutOfRange_Discard_SkipDb_segments_whose_duration_match_is_out_of_range__Default_is_True_.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbRejectOutOfRange_Discard_SkipDb_segments_whose_duration_match_is_out_of_range__Default_is_True_ {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbRejectOutOfRange_Discard_SkipDb_segments_whose_duration_match_is_out_of_range__Default_is_True_", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbConfidenceThreshold_SkipDb_Confidence_Threshold.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbConfidenceThreshold_SkipDb_Confidence_Threshold {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbConfidenceThreshold_SkipDb_Confidence_Threshold", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbConfidenceThreshold_Ignore_SkipDb_segments_below_this_confidence_percentage__0_accepts_everything__Default_is_50_.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbConfidenceThreshold_Ignore_SkipDb_segments_below_this_confidence_percentage__0_accepts_everything__Default_is_50_ {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbConfidenceThreshold_Ignore_SkipDb_segments_below_this_confidence_percentage__0_accepts_everything__Default_is_50_", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbCacheDays_SkipDb_Cache_Days.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbCacheDays_SkipDb_Cache_Days {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbCacheDays_SkipDb_Cache_Days", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to SkipDbOptions_SkipDbCacheDays_How_long_SkipDb_lookup_results_are_reused_before_querying_SkipDb_again__Default_is_30_.
+        /// </summary>
+        public static string SkipDbOptions_SkipDbCacheDays_How_long_SkipDb_lookup_results_are_reused_before_querying_SkipDb_again__Default_is_30_ {
+            get {
+                return ResourceManager.GetString("SkipDbOptions_SkipDbCacheDays_How_long_SkipDb_lookup_results_are_reused_before_querying_SkipDb_again__Default_is_30_", resourceCulture);
+            }
+        }
+
     }
 }

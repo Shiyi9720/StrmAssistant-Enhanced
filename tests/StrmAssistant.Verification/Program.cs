@@ -18,6 +18,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "ItemIdNormalizer", ItemIdNormalizerTests.Run);
             RunGroup(runner, "ResumePositionMath", ResumePositionMathTests.Run);
             RunGroup(runner, "SourceBackoff", SourceBackoffTests.Run);
+            RunGroup(runner, "SkipDbParser", SkipDbParserTests.Run);
             RunGroup(runner, "DvP7Api", DvP7Tests.Run);
             RunGroup(runner, "SourceBackoffHttp", SourceBackoffHttpTests.Run);
             RunGroup(runner, "DvP7DetectAsync", DvP7DetectTests.Run);
