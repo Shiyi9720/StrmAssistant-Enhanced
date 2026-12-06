@@ -1,10 +1,17 @@
 {
+  "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
-    "EmbySever": {
+    "Emby-Server-Windows": {
       "commandName": "Executable",
       "executablePath": "%AppData%\\Emby-Server\\system\\EmbyServer.exe",
       "commandLineArgs": "-nointerface",
       "workingDirectory": "%AppData%\\Emby-Server\\system"
+    },
+    "Emby-Server-Docker": {
+      "commandName": "Executable",
+      "executablePath": "docker",
+      "commandLineArgs": "exec emby /system/EmbyServer -nointerface",
+      "workingDirectory": "."
     }
   }
 }
