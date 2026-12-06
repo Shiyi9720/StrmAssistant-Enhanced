@@ -348,14 +348,47 @@ namespace StrmAssistant.Mod
         [HarmonyPrefix]
         private static void RunFfProcessPrefix(ref int timeoutMs)
         {
-            if (ExclusiveItem.Value != 0)
+            if (ExclusiveItem.Value == 0) return;
+
+            try
             {
                 timeoutMs = FfProcessTimeoutMs();
+            }
+            catch (Exception e)
+            {
+                // This hook runs inside Emby's probe pipeline. A plugin-state read failure
+                // (reload/initialization race) must not escape into it: keep Emby's native
+                // timeout and let the probe proceed.
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - RunFfProcessPrefix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
             }
         }
 
         [HarmonyPrefix]
-        private static bool GetInputArgumentPrefix(ref string input, MediaProtocol protocol, ref string __result)
+        private static bool GetInputArgumentPrefix(ref string input, MediaProtocol protocol,
+            ref string __result)
+        {
+            // Every Emby ffmpeg/ffprobe invocation funnels through this hook, and it reads plugin
+            // state and rewrites the input. Anything that can fail during a plugin reload or on
+            // malformed input must never escape into Emby's GetInputArgument: log it and let the
+            // native logic run with the original input.
+            try
+            {
+                return RewriteInputArgument(ref input, protocol, ref __result);
+            }
+            catch (Exception e)
+            {
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - GetInputArgument hook failed, " +
+                                               "falling back to the original input: " +
+                                               e.GetType().Name + ": " + e.Message);
+
+                return true;
+            }
+        }
+
+        /// <summary>The input rewrite the prefix applies, wrapped by the fail-safe above.</summary>
+        private static bool RewriteInputArgument(ref string input, MediaProtocol protocol,
+            ref string __result)
         {
             if (LibraryApi.IsFileShortcut(input))
             {
@@ -374,9 +407,9 @@ namespace StrmAssistant.Mod
                 }
                 catch (Exception e)
                 {
-                    Plugin.Instance.Logger.Warn("ExclusiveExtract - Resolve strm mount path failed, " +
-                                                "falling back to the original input: " +
-                                                e.GetType().Name + ": " + e.Message);
+                    Plugin.Instance?.Logger?.Warn("ExclusiveExtract - Resolve strm mount path failed, " +
+                                                  "falling back to the original input: " +
+                                                  e.GetType().Name + ": " + e.Message);
                 }
 
                 if (!string.IsNullOrEmpty(mountPath))
@@ -385,10 +418,19 @@ namespace StrmAssistant.Mod
                 }
             }
 
-            // Every Emby ffmpeg/ffprobe invocation funnels through GetInputArgument. Normalize
-            // here as well so a mounted .strm URL is encoded exactly once, and an HTTP URL that
-            // reaches this method directly (media source path) is safe to pass as one argv.
-            input = StrmUrlHelper.Normalize(input);
+            // Normalize here as well so a mounted .strm URL is encoded exactly once, and an HTTP
+            // URL that reaches this method directly (media source path) is safe to pass as one
+            // argv. On failure the input keeps its current value and Emby's native path runs.
+            try
+            {
+                input = StrmUrlHelper.Normalize(input);
+            }
+            catch (Exception e)
+            {
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - Normalize strm url failed, " +
+                                               "falling back to the original input: " +
+                                               e.GetType().Name + ": " + e.Message);
+            }
 
             if (protocol == MediaProtocol.Http || CustomFfprobeApi.IsHttpUrl(input))
             {
@@ -412,15 +454,24 @@ namespace StrmAssistant.Mod
         private static void GetMediaInfoPostfix(ProbeResult data, bool isAudio, string path, MediaProtocol protocol,
             MediaInfo __result)
         {
-            if (isAudio) return;
+            try
+            {
+                if (isAudio) return;
 
-            // GetMediaInfo is an external normalizer; a null result is not something this hook can
-            // clean, and dereferencing it here would throw on every movie/episode probe.
-            if (__result is null) return;
+                // GetMediaInfo is an external normalizer; a null result is not something this hook
+                // can clean, and dereferencing it here would throw on every movie/episode probe.
+                if (__result is null) return;
 
-            if (!ShouldCleanEmbeddedMetadata.Value) return;
+                if (!ShouldCleanEmbeddedMetadata.Value) return;
 
-            ClearEmbeddedMetadata(__result);
+                ClearEmbeddedMetadata(__result);
+            }
+            catch (Exception e)
+            {
+                // The postfix runs on every probe; its own failure must leave Emby's result as-is.
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - GetMediaInfoPostfix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
+            }
         }
 
         /// <summary>Drops the metadata the ffprobe provider embedded into the result.</summary>
@@ -512,26 +563,39 @@ namespace StrmAssistant.Mod
                 return true;
             }
 
-            var context = CurrentRefreshContext.Value;
-
-            if (context is null)
+            // The context build and the block decision read plugin state and the file system.
+            // A reload race must not break Emby's refresh pipeline: fall back to the native
+            // decision and leave __result untouched.
+            try
             {
-                context = BuildRefreshContext(item, options, libraryOptions);
-                CurrentRefreshContext.Value = context;
-            }
+                var context = CurrentRefreshContext.Value;
 
-            if (context.IsNewItem)
-            {
+                if (context is null)
+                {
+                    context = BuildRefreshContext(item, options, libraryOptions);
+                    CurrentRefreshContext.Value = context;
+                }
+
+                if (context.IsNewItem)
+                {
+                    return true;
+                }
+
+                if (ShouldBlockImageRefresh(provider, item, options))
+                {
+                    __result = false;
+                    return false;
+                }
+
                 return true;
             }
-
-            if (ShouldBlockImageRefresh(provider, item, options))
+            catch (Exception e)
             {
-                __result = false;
-                return false;
-            }
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - CanRefreshImagePrefix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
 
-            return true;
+                return true;
+            }
         }
 
         /// <summary>Describes the item that is currently being refreshed.</summary>
@@ -624,59 +688,74 @@ namespace StrmAssistant.Mod
                 return true;
             }
 
-            var context = CurrentRefreshContext.Value;
-
-            if (context is null || context.InternalId != item.InternalId)
+            // The decision reads plugin options and media info files. A failure (plugin reload,
+            // unreadable file) must leave the native refresh decision untouched: clear __state so
+            // the postfix skips, and run the original method.
+            try
             {
+                var context = CurrentRefreshContext.Value;
+
+                if (context is null || context.InternalId != item.InternalId)
+                {
+                    return true;
+                }
+
+                __state = true;
+
+                if (context.IsNewItem)
+                {
+                    __result = false;
+                    return false;
+                }
+
+                var refreshOptions = context.MetadataRefreshOptions;
+
+                if (ShouldExtractMetadata(context))
+                {
+                    return true;
+                }
+
+                if (context.IsScanning ||
+                    !IsExclusiveFeatureSelected(ExclusiveControl.CatchAllAllow) && refreshOptions.SearchResult != null)
+                {
+                    __result = false;
+                    return false;
+                }
+
+                if (!IsExclusiveFeatureSelected(item.InternalId, ExclusiveControl.CatchAllBlock) && !item.IsShortcut &&
+                    refreshOptions.ReplaceAllImages)
+                {
+                    return true;
+                }
+
+                if (!IsExclusiveFeatureSelected(ExclusiveControl.CatchAllAllow) && Plugin.LibraryApi.HasMediaInfo(item))
+                {
+                    __result = false;
+                    return false;
+                }
+
+                if (IsExclusiveFeatureSelected(ExclusiveControl.CatchAllAllow) ||
+                    !IsExclusiveFeatureSelected(item.InternalId, ExclusiveControl.CatchAllBlock) && !item.IsShortcut)
+                {
+                    return true;
+                }
+
+                if (IsExclusiveFeatureSelected(item.InternalId, ExclusiveControl.CatchAllBlock) && !context.IsPlayback)
+                {
+                    return false;
+                }
+
                 return true;
             }
-
-            __state = true;
-
-            if (context.IsNewItem)
+            catch (Exception e)
             {
-                __result = false;
-                return false;
-            }
+                __state = false;
 
-            var refreshOptions = context.MetadataRefreshOptions;
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - CanRefreshMetadataPrefix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
 
-            if (ShouldExtractMetadata(context))
-            {
                 return true;
             }
-
-            if (context.IsScanning ||
-                !IsExclusiveFeatureSelected(ExclusiveControl.CatchAllAllow) && refreshOptions.SearchResult != null)
-            {
-                __result = false;
-                return false;
-            }
-
-            if (!IsExclusiveFeatureSelected(item.InternalId, ExclusiveControl.CatchAllBlock) && !item.IsShortcut &&
-                refreshOptions.ReplaceAllImages)
-            {
-                return true;
-            }
-
-            if (!IsExclusiveFeatureSelected(ExclusiveControl.CatchAllAllow) && Plugin.LibraryApi.HasMediaInfo(item))
-            {
-                __result = false;
-                return false;
-            }
-
-            if (IsExclusiveFeatureSelected(ExclusiveControl.CatchAllAllow) ||
-                !IsExclusiveFeatureSelected(item.InternalId, ExclusiveControl.CatchAllBlock) && !item.IsShortcut)
-            {
-                return true;
-            }
-
-            if (IsExclusiveFeatureSelected(item.InternalId, ExclusiveControl.CatchAllBlock) && !context.IsPlayback)
-            {
-                return false;
-            }
-
-            return true;
         }
 
         /// <summary>True while the plugin drives the refresh of this item itself.</summary>
@@ -741,7 +820,7 @@ namespace StrmAssistant.Mod
             catch (Exception e)
             {
                 // A patch exception must never escape into Emby's metadata refresh pipeline.
-                Plugin.Instance.Logger.Debug("ExclusiveExtract - CanRefreshMetadataPostfix failed: " + e.Message);
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - CanRefreshMetadataPostfix failed: " + e.Message);
             }
         }
 
@@ -761,12 +840,21 @@ namespace StrmAssistant.Mod
         [HarmonyPrefix]
         private static void ClearImagesPrefix(BaseItem item, ref ImageType[] imageTypesToClear, int numBackdropToKeep)
         {
-            if (!item.HasImage(ImageType.Primary) || !imageTypesToClear.Contains(ImageType.Primary))
+            try
             {
-                return;
-            }
+                if (!item.HasImage(ImageType.Primary) || !imageTypesToClear.Contains(ImageType.Primary))
+                {
+                    return;
+                }
 
-            imageTypesToClear = imageTypesToClear.Where(i => i != ImageType.Primary).ToArray();
+                imageTypesToClear = imageTypesToClear.Where(i => i != ImageType.Primary).ToArray();
+            }
+            catch (Exception e)
+            {
+                // Keep the caller's array untouched; the native clear runs as-is.
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - ClearImagesPrefix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
+            }
         }
 
         [HarmonyPrefix]
@@ -775,26 +863,35 @@ namespace StrmAssistant.Mod
         {
             if ((updateType & ItemUpdateType.MetadataDownload) == 0) return;
 
-            if (IsExclusiveItem(item))
+            try
             {
-                updateType &= ~ItemUpdateType.MetadataDownload;
-            }
+                if (IsExclusiveItem(item))
+                {
+                    updateType &= ~ItemUpdateType.MetadataDownload;
+                }
 
-            var context = CurrentRefreshContext.Value;
+                var context = CurrentRefreshContext.Value;
 
-            if (context is null || context.InternalId != item.InternalId)
-            {
-                return;
-            }
+                if (context is null || context.InternalId != item.InternalId)
+                {
+                    return;
+                }
 
-            if (!context.IsNewItem && context.IsScanning)
-            {
-                updateType = WithoutMetadataDownload(updateType);
+                if (!context.IsNewItem && context.IsScanning)
+                {
+                    updateType = WithoutMetadataDownload(updateType);
+                }
+                else if (!IsExclusiveFeatureSelected(ExclusiveControl.NoNfoSaverOptimization) &&
+                         !context.HasMetadataFetchers)
+                {
+                    updateType &= ~ItemUpdateType.MetadataDownload;
+                }
             }
-            else if (!IsExclusiveFeatureSelected(ExclusiveControl.NoNfoSaverOptimization) &&
-                     !context.HasMetadataFetchers)
+            catch (Exception e)
             {
-                updateType &= ~ItemUpdateType.MetadataDownload;
+                // Leave the update type unchanged; the saver behaves natively.
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - IsSaverEnabledForItemPrefix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
             }
         }
 
@@ -813,7 +910,7 @@ namespace StrmAssistant.Mod
             catch (Exception e)
             {
                 // A patch exception must never escape into Emby's metadata refresh pipeline.
-                Plugin.Instance.Logger.Debug("ExclusiveExtract - AfterMetadataRefreshPrefix failed: " + e.Message);
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - AfterMetadataRefreshPrefix failed: " + e.Message);
             }
             finally
             {
@@ -897,7 +994,7 @@ namespace StrmAssistant.Mod
             catch (Exception e)
             {
                 // A patch exception must never escape into Emby's refresh call.
-                Plugin.Instance.Logger.Debug("ExclusiveExtract - RefreshLibraryPrefix failed: " + e.Message);
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - RefreshLibraryPrefix failed: " + e.Message);
             }
         }
 
@@ -905,13 +1002,35 @@ namespace StrmAssistant.Mod
         private static bool SaveChaptersPrefix(long itemId, bool clearExtractionFailureResult,
             List<ChapterInfo> chapters)
         {
-            return !HasProtectedIntro(itemId);
+            // A failure here must not block Emby's chapter write: fall back to letting it run.
+            try
+            {
+                return !HasProtectedIntro(itemId);
+            }
+            catch (Exception e)
+            {
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - SaveChaptersPrefix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
+
+                return true;
+            }
         }
 
         [HarmonyPrefix]
         private static bool DeleteChaptersPrefix(long itemId, MarkerType[] markerTypes)
         {
-            return !HasProtectedIntro(itemId);
+            // A failure here must not block Emby's chapter delete: fall back to letting it run.
+            try
+            {
+                return !HasProtectedIntro(itemId);
+            }
+            catch (Exception e)
+            {
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - DeleteChaptersPrefix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
+
+                return true;
+            }
         }
 
         /// <summary>True while the intro markers of the item must not be touched.</summary>
@@ -923,12 +1042,23 @@ namespace StrmAssistant.Mod
         [HarmonyPostfix]
         private static void GetRefreshOptionsPostfix(IReturnVoid request, MetadataRefreshOptions __result)
         {
-            var id = Traverse.Create(request).Property("Id").GetValue<string>();
-            if (string.IsNullOrEmpty(id)) return;
+            // Resolving the item and queueing the alternate-version refresh touches Emby's
+            // library manager and plugin state. A failure must not break Emby's refresh
+            // endpoint: the native result is already built and is returned unchanged.
+            try
+            {
+                var id = Traverse.Create(request).Property("Id").GetValue<string>();
+                if (string.IsNullOrEmpty(id)) return;
 
-            var item = BaseItem.LibraryManager.GetItemById(id);
+                var item = BaseItem.LibraryManager.GetItemById(id);
 
-            QueueAlternateVersionsRefresh(item, __result);
+                QueueAlternateVersionsRefresh(item, __result);
+            }
+            catch (Exception e)
+            {
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - GetRefreshOptionsPostfix failed: " +
+                                               e.GetType().Name + ": " + e.Message);
+            }
         }
     }
 }
