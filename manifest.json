@@ -2,12 +2,21 @@
   {
     "guid": "63c322b7-a371-41a3-b11f-04f8418b37d8",
     "name": "神医助手",
-    "description": "面向 STRM 媒体库与中文环境的 Emby 增强插件：媒体信息提取与持久化、中文搜索（拼音/繁简）、本地 TMDB 元数据源、豆瓣补全、多版本管理、片头片尾、字幕与体验增强。非官方构建，仅支持 Emby 4.10.2（4.10.2.0）。",
+    "description": "面向 STRM 媒体库与中文环境的 Emby 增强插件：媒体信息提取与持久化、中文搜索（拼音/繁简）、本地 TMDB 元数据源、豆瓣补全、多版本管理、片头片尾、字幕与体验增强。非官方构建，仅支持 Emby 4.10.3（4.10.3.0）。",
     "overview": "STRM 媒体库与中文环境增强：媒体信息、中文搜索、本地元数据源、豆瓣、多版本、片头片尾。",
     "owner": "Shiyi9720",
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/Shiyi9720/StrmAssistant-Enhanced/main/StrmAssistant/Properties/thumb.png",
     "versions": [
+      {
+        "version": "1.1.3",
+        "changelog": "对齐 Emby 4.10.3 的重新构建版。\n\n- 适配程序集版本由 `4.10.2.0`（Emby 4.10.2）更新为 `4.10.3.0`（Emby 4.10.3）\n- 以 Emby 4.10.3 服务端程序集重新编译；未改动任何业务代码、配置项、依赖与中文资源，行为与 1.1.2 一致\n- 已完成 8096 生产实例加载与功能快速回归\n- 本版为本地构建验证版，尚未发布 GitHub Release",
+        "targetAbi": "4.10.3.0",
+        "sourceUrl": "https://github.com/Shiyi9720/StrmAssistant-Enhanced/releases/download/v1.1.3/StrmAssistant-1.1.3.zip",
+        "checksum": "92B1F61C5C00BD4412816DA339AFC8C4",
+        "timestamp": "2026-12-06T09:44:42Z",
+        "dependencies": []
+      },
       {
         "version": "1.1.2",
         "changelog": "本版是彻底与上游去耦合后、本地全新历史的首个公开版。代码在独立根提交上从零重写实现，内置依赖与原有版本完全一致，行为与 1.1.1 兼容，可正常覆盖升级。\n\n**权限逻辑完全重写**\n\n- 重写插件全部权限判断，改为按 Emby 用户的实际管理/库资源授权判定，不再依赖任何上游内部约定；默认行为与旧版保持一致，未配置范围时按全库放行\n- 权限判定与库范围解析统一走同一套 `LibraryScopeParser`，损坏的配置值安全降级，不再静默扩权\n\n**说明**\n\n- 本次为纯实现层重构，未新增用户可见开关；所有既有配置项、界面文案与数据文件格式不变\n- 构建 0 error（仅保留既有 `CS0618 LibraryApi.IsFolder` 警告）；自动化验证工程 825 条用例全过\n- 生产 Emby 4.10.2（8096）全量端到端验证通过：中文拼音搜索、探索发现频道、章节/媒体信息提取、任务并发均正常，全程无 `Plugin event handler failed`；升级后需重启 Emby 生效",
