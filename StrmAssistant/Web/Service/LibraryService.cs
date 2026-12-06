@@ -156,16 +156,25 @@ namespace StrmAssistant.Web.Service
 
         public object Any(SplitMultiVersion request)
         {
-            if (Plugin.Instance?.GetPluginOptions()?.ExperienceEnhanceOptions?.MergeMultiVersion != true)
-            {
-                return new SplitMultiVersionResponse { Message = "未启用拆分多版本。" };
-            }
-
+            // Administrator only. The guard runs before the state of the feature is read, so
+            // a refused request gets the refusal and nothing else: it cannot tell whether
+            // the split of the multiple versions is switched on.
             var decision = RequireAdministrator("SplitMultiVersion", out _);
 
-            if (decision != RequestAuthorization.AccessDecision.Allowed)
+            var gate = AdminOnlyGate.Evaluate(decision,
+                () => Plugin.Instance?.GetPluginOptions()?.ExperienceEnhanceOptions?.MergeMultiVersion == true);
+
+            if (AdminOnlyGate.IsRefusal(gate))
             {
-                return new SplitMultiVersionResponse { Message = Refuse("SplitMultiVersion", decision) };
+                return new SplitMultiVersionResponse
+                {
+                    Message = Refuse("SplitMultiVersion", AdminOnlyGate.ToDecision(gate))
+                };
+            }
+
+            if (gate == AdminOnlyGate.Outcome.FeatureDisabled)
+            {
+                return new SplitMultiVersionResponse { Message = "未启用拆分多版本。" };
             }
 
             var item = ItemIdResolver.TryGet(_libraryManager, request?.Id, "SplitMultiVersion");

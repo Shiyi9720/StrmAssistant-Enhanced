@@ -36,6 +36,7 @@ namespace StrmAssistant.Verification
             TaskGuard(runner, serviceDir);
             PluginTaskListGuard(runner, serviceDir);
             LibraryGuard(runner, serviceDir);
+            SplitGuardOrder(runner, serviceDir);
             FavoriteGuard(runner, serviceDir);
             NoFailOpenLeft(runner, serviceDir);
             ShortcutMenuGuard(runner, root);
@@ -147,6 +148,52 @@ namespace StrmAssistant.Verification
 
             runner.Check("a delete without an identity is refused",
                 source.Contains("if (user is null) return false;"));
+        }
+
+        private static void SplitGuardOrder(TestRunner runner, string serviceDir)
+        {
+            runner.Section("S5. The split endpoint does not leak the state of the feature");
+
+            var source = ReadFile(Path.Combine(serviceDir, "LibraryService.cs"));
+
+            runner.Check("the split endpoint calls the guard",
+                source.Contains("RequireAdministrator(\"SplitMultiVersion\""));
+
+            runner.Check("the split endpoint reads the feature state through the gate",
+                source.Contains("AdminOnlyGate.Evaluate(decision,"));
+
+            runner.Check("the feature state is read through a lazy probe",
+                source.Contains("ExperienceEnhanceOptions?.MergeMultiVersion == true"));
+
+            var guard = source.IndexOf("RequireAdministrator(\"SplitMultiVersion\"", StringComparison.Ordinal);
+            var gate = source.IndexOf("AdminOnlyGate.Evaluate(decision,", StringComparison.Ordinal);
+            var feature = source.IndexOf("ExperienceEnhanceOptions?.MergeMultiVersion == true",
+                StringComparison.Ordinal);
+
+            runner.Check("the guard runs before the feature state is read",
+                guard >= 0 && feature >= 0 && guard < feature);
+
+            runner.Check("the gate runs before the feature state is read",
+                gate >= 0 && feature >= 0 && gate < feature);
+
+            var disabled = source.IndexOf("未启用拆分多版本。", StringComparison.Ordinal);
+
+            runner.Check("the refusal runs before the feature message",
+                guard >= 0 && disabled >= 0 && guard < disabled);
+
+            runner.Check("the gate refusal is checked before the feature message",
+                gate >= 0 && disabled >= 0 && gate < disabled);
+
+            runner.Check("a refused request carries the shared refusal message",
+                source.Contains("Refuse(\"SplitMultiVersion\", AdminOnlyGate.ToDecision(gate))"));
+
+            runner.Check("the administrator still gets the feature message",
+                source.Contains("gate == AdminOnlyGate.Outcome.FeatureDisabled"));
+
+            var splitItems = source.IndexOf("_libraryManager.SplitItems", StringComparison.Ordinal);
+
+            runner.Check("the gate runs before the library is changed",
+                gate >= 0 && splitItems >= 0 && gate < splitItems);
         }
 
         private static void FavoriteGuard(TestRunner runner, string serviceDir)

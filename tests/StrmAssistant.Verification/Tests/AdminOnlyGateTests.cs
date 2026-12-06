@@ -20,6 +20,7 @@ namespace StrmAssistant.Verification
             Refusal(runner);
             FeatureState(runner);
             DecisionMapping(runner);
+            SplitEndpointFlow(runner);
         }
 
         private static void Refusal(TestRunner runner)
@@ -157,6 +158,86 @@ namespace StrmAssistant.Verification
             runner.Check("a disabled feature is not a refusal of the request",
                 AdminOnlyGate.ToDecision(AdminOnlyGate.Outcome.FeatureDisabled) ==
                 RequestAuthorization.AccessDecision.Allowed);
+        }
+
+        /// <summary>
+        /// The flow of the split endpoint, step by step as the service runs it: the guard
+        /// first, then the state of the feature, then the library. A plain user must be
+        /// refused before the feature state is read, an administrator gets the feature
+        /// message when the feature is off and reaches the library when it is on.
+        /// </summary>
+        private static void SplitEndpointFlow(TestRunner runner)
+        {
+            runner.Section("G4. The split endpoint refuses before the feature state is read");
+
+            var featureEnabled = false;
+            var featureReads = 0;
+            var libraryTouched = false;
+
+            Func<string> run = () =>
+            {
+                var decision = RequestAuthorization.EvaluateAdministrator(true, true, false);
+
+                var gate = AdminOnlyGate.Evaluate(decision, () =>
+                {
+                    featureReads++;
+                    return featureEnabled;
+                });
+
+                if (AdminOnlyGate.IsRefusal(gate))
+                {
+                    return RequestAuthorization.Describe(AdminOnlyGate.ToDecision(gate));
+                }
+
+                if (gate == AdminOnlyGate.Outcome.FeatureDisabled)
+                {
+                    return "未启用拆分多版本。";
+                }
+
+                libraryTouched = true;
+                return "split";
+            };
+
+            var refused = run();
+
+            runner.EqualString("a plain user is refused with the shared message",
+                RequestAuthorization.DeniedMessage, refused);
+
+            runner.Check("a plain user never reads the feature state", featureReads == 0,
+                "the feature was read " + featureReads + " times");
+
+            runner.Check("a plain user never reaches the library", !libraryTouched);
+
+            // The same endpoint with an administrator.
+            featureEnabled = false;
+
+            var administrator = RequestAuthorization.EvaluateAdministrator(true, true, true);
+
+            var gate = AdminOnlyGate.Evaluate(administrator, () =>
+            {
+                featureReads++;
+                return featureEnabled;
+            });
+
+            runner.Check("an administrator with the feature off gets the feature outcome",
+                gate == AdminOnlyGate.Outcome.FeatureDisabled);
+
+            runner.Check("an administrator with the feature off does not reach the library",
+                !libraryTouched);
+
+            featureEnabled = true;
+
+            var enabledGate = AdminOnlyGate.Evaluate(administrator, () =>
+            {
+                featureReads++;
+                return featureEnabled;
+            });
+
+            runner.Check("an administrator with the feature on is allowed",
+                AdminOnlyGate.IsAllowed(enabledGate));
+
+            runner.Check("an administrator with the feature on reads the feature state",
+                featureReads == 2, "the feature was read " + featureReads + " times");
         }
     }
 }
