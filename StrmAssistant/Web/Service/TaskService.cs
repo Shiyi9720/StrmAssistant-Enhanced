@@ -20,6 +20,18 @@ namespace StrmAssistant.Web.Service
 
         public object Get(GetPluginTasks request)
         {
+            // Administrator only. The check runs before the scheduled tasks are read, so a
+            // refused request never sees a task and never leaks the list of the plugin's
+            // tasks to a plain user.
+            var decision = RequireAdministrator("PluginTasks", out _);
+
+            var gate = AdminOnlyGate.Evaluate(decision);
+
+            if (!AdminOnlyGate.IsAllowed(gate))
+            {
+                return new PluginTasksResponse { Message = Refuse("PluginTasks", AdminOnlyGate.ToDecision(gate)) };
+            }
+
             var pluginAssembly = typeof(Plugin).Assembly;
 
             var tasks = _taskManager.ScheduledTasks

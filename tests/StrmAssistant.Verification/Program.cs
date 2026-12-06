@@ -57,6 +57,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "CustomFfprobeIntegrity", CustomFfprobeIntegrityTests.Run);
             RunGroup(runner, "EmbyWebAsset", EmbyWebAssetTests.Run);
             RunGroup(runner, "RequestAuthorization", RequestAuthorizationTests.Run);
+            RunGroup(runner, "AdminOnlyGate", AdminOnlyGateTests.Run);
             RunGroup(runner, "ServiceGuardContract", ServiceGuardContractTests.Run);
 
             return runner.Finish();

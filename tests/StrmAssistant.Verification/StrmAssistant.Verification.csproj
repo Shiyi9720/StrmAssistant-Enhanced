@@ -50,6 +50,7 @@
     <Compile Include="..\..\StrmAssistant\Common\ScheduledTaskFailurePolicy.cs" Link="src\ScheduledTaskFailurePolicy.cs" />
     <Compile Include="..\..\StrmAssistant\Common\DashboardStats.cs" Link="src\DashboardStats.cs" />
     <Compile Include="..\..\StrmAssistant\Common\RequestAuthorization.cs" Link="src\RequestAuthorization.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\AdminOnlyGate.cs" Link="src\AdminOnlyGate.cs" />
     <Compile Include="..\..\StrmAssistant\Common\UiBehaviorFlags.cs" Link="src\UiBehaviorFlags.cs" />
     <Compile Include="..\..\StrmAssistant\Common\PluginVersionText.cs" Link="src\PluginVersionText.cs" />
     <Compile Include="..\..\StrmAssistant\Common\ModAvailability.cs" Link="src\ModAvailability.cs" />

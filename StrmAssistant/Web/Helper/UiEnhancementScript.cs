@@ -3172,6 +3172,13 @@ namespace StrmAssistant.Web.Helper
 
         withApiClient(function (client) {
             client.getJSON(client.getUrl('StrmAssistant/Tasks')).then(function (result) {
+                // A refused request carries a message and no task. The panel hides itself
+                // instead of pretending that no task is running.
+                if (result && result.Message) {
+                    if (panel) panel.style.display = 'none';
+                    return;
+                }
+
                 render(result && result.Tasks);
             }, function () {
                 render([]);

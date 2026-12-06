@@ -34,6 +34,7 @@ namespace StrmAssistant.Verification
 
             DashboardGuard(runner, serviceDir);
             TaskGuard(runner, serviceDir);
+            PluginTaskListGuard(runner, serviceDir);
             LibraryGuard(runner, serviceDir);
             FavoriteGuard(runner, serviceDir);
             NoFailOpenLeft(runner, serviceDir);
@@ -78,9 +79,47 @@ namespace StrmAssistant.Verification
                 guard >= 0 && queue >= 0 && guard < queue);
         }
 
+        private static void PluginTaskListGuard(TestRunner runner, string serviceDir)
+        {
+            runner.Section("S3. The plugin task list is administrator only");
+
+            var source = ReadFile(Path.Combine(serviceDir, "TaskService.cs"));
+
+            runner.Check("the task list endpoint calls the guard",
+                source.Contains("RequireAdministrator(\"PluginTasks\""));
+
+            runner.Check("the task list endpoint uses the shared gate",
+                source.Contains("AdminOnlyGate.Evaluate(decision)"));
+
+            var guard = source.IndexOf("RequireAdministrator(\"PluginTasks\"", StringComparison.Ordinal);
+            var gate = source.IndexOf("AdminOnlyGate.Evaluate(decision)", StringComparison.Ordinal);
+            var read = source.IndexOf("_taskManager.ScheduledTasks", StringComparison.Ordinal);
+
+            runner.Check("the guard runs before the tasks are read",
+                guard >= 0 && read >= 0 && guard < read);
+
+            runner.Check("the gate runs before the tasks are read",
+                gate >= 0 && read >= 0 && gate < read);
+
+            runner.Check("a refused request carries a message",
+                source.Contains("Message = Refuse(\"PluginTasks\""));
+
+            runner.Check("a refused request returns no task",
+                source.Contains("new PluginTasksResponse { Message = Refuse(\"PluginTasks\""));
+
+            var response = ReadFile(Path.Combine(Path.GetDirectoryName(serviceDir), "Api",
+                "GetPluginTasks.cs"));
+
+            runner.Check("the response has a message field",
+                response.Contains("public string Message { get; set; }"));
+
+            runner.Check("the response has a task list field",
+                response.Contains("public List<PluginTaskInfo> Tasks { get; set; }"));
+        }
+
         private static void LibraryGuard(TestRunner runner, string serviceDir)
         {
-            runner.Section("S3. The delete endpoint is administrator only and has no side effect");
+            runner.Section("S4. The delete endpoint is administrator only and has no side effect");
 
             var source = ReadFile(Path.Combine(serviceDir, "LibraryService.cs"));
 
@@ -112,7 +151,7 @@ namespace StrmAssistant.Verification
 
         private static void FavoriteGuard(TestRunner runner, string serviceDir)
         {
-            runner.Section("S4. The favorite endpoint acts on the request identity");
+            runner.Section("S6. The favorite endpoint acts on the request identity");
 
             var source = ReadFile(Path.Combine(serviceDir, "VersionFavoriteService.cs"));
 
@@ -128,7 +167,7 @@ namespace StrmAssistant.Verification
 
         private static void NoFailOpenLeft(TestRunner runner, string serviceDir)
         {
-            runner.Section("S5. No service lets a request through without an identity");
+            runner.Section("S7. No service lets a request through without an identity");
 
             var files = Directory.GetFiles(serviceDir, "*.cs");
             var failOpen = 0;
@@ -149,7 +188,7 @@ namespace StrmAssistant.Verification
 
         private static void ShortcutMenuGuard(TestRunner runner, string root)
         {
-            runner.Section("S6. The delete version shortcut is administrator only");
+            runner.Section("S8. The delete version shortcut is administrator only");
 
             var source = ReadFile(Path.Combine(root, "StrmAssistant", "Web", "Helper",
                 "ShortcutMenuHelper.cs"));
