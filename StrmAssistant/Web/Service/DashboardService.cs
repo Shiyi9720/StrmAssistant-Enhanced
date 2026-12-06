@@ -19,8 +19,12 @@ namespace StrmAssistant.Web.Service
     ///
     /// The whole panel is opt-in (ExperienceEnhanceOptions.EnableDashboardPanel, default off) so
     /// an upgrade does not change the existing dashboard page.
+    ///
+    /// The panel shows server wide counters (memory, running tasks, active sessions, queue
+    /// lengths), so both the read and the cancel endpoint are administrator only. A request
+    /// whose identity cannot be resolved is refused as well.
     /// </summary>
-    public class DashboardService : BaseApiService
+    public class DashboardService : AuthorizedApiService
     {
         private readonly ISessionManager _sessionManager;
         private readonly ITaskManager _taskManager;
@@ -33,6 +37,17 @@ namespace StrmAssistant.Web.Service
 
         public object Get(GetDashboard request)
         {
+            var decision = RequireAdministrator("Dashboard", out _);
+
+            if (decision != RequestAuthorization.AccessDecision.Allowed)
+            {
+                return new DashboardResponse
+                {
+                    Enabled = false,
+                    Message = Refuse("Dashboard", decision)
+                };
+            }
+
             var response = new DashboardResponse
             {
                 GeneratedAtUtc = DateTime.UtcNow,

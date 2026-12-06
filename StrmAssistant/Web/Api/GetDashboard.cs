@@ -23,6 +23,13 @@ namespace StrmAssistant.Web.Api
     public class DashboardResponse
     {
         public bool Enabled { get; set; }
+
+        /// <summary>
+        /// Set when the request was refused. The panel then hides itself instead of showing
+        /// empty statistics.
+        /// </summary>
+        public string Message { get; set; }
+
         public DateTime GeneratedAtUtc { get; set; }
         public DashboardMemory Memory { get; set; } = new DashboardMemory();
         public List<DashboardTaskInfo> Tasks { get; set; } = new List<DashboardTaskInfo>();
