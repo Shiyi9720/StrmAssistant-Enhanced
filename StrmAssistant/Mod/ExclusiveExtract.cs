@@ -517,6 +517,29 @@ namespace StrmAssistant.Mod
         [HarmonyFinalizer]
         private static void RunFfProcessFinalizer(Task __result, Exception __exception)
         {
+            try
+            {
+                LogSuspiciousProbeResult(__result);
+            }
+            catch (Exception e)
+            {
+                // The plugin diagnostics must never mask Emby's own outcome: log and carry on.
+                Plugin.Instance?.Logger?.Debug("ExclusiveExtract - RunFfProcessFinalizer failed: " +
+                                               e.GetType().Name + ": " + e.Message);
+            }
+
+            // J-17: a finalizer that returns normally SWALLOWS the original exception, and a
+            // swallowed ffprobe failure leaves Emby with a null/default task instead of its own
+            // error. Hand the native exception back so it keeps propagating.
+            if (__exception != null) throw __exception;
+        }
+
+        /// <summary>
+        /// Logs when an exclusive probe "succeeded" with an empty JSON payload while ffprobe
+        /// wrote an error tail to stderr - the pattern of a probe run that failed silently.
+        /// </summary>
+        private static void LogSuspiciousProbeResult(Task __result)
+        {
             if (!TaskSucceeded(__result)) return;
 
             if (ExclusiveItem.Value == 0) return;
@@ -541,7 +564,7 @@ namespace StrmAssistant.Mod
 
             var errorMessage = LastLine(lines);
 
-            Plugin.Instance.Logger.Error("MediaInfoExtract - FfProbe Error: " + errorMessage);
+            Plugin.Instance?.Logger?.Error("MediaInfoExtract - FfProbe Error: " + errorMessage);
         }
 
         [HarmonyPrefix]
