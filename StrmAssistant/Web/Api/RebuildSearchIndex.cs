@@ -17,5 +17,8 @@ namespace StrmAssistant.Web.Api
     {
         public bool Queued { get; set; }
         public string TaskName { get; set; }
+
+        /// <summary>Set when the request was refused or could not be queued.</summary>
+        public string Message { get; set; }
     }
 }

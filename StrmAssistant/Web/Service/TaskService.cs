@@ -1,12 +1,13 @@
 using MediaBrowser.Controller.Api;
 using MediaBrowser.Model.Tasks;
+using StrmAssistant.Common;
 using StrmAssistant.Web.Api;
 using System;
 using System.Linq;
 
 namespace StrmAssistant.Web.Service
 {
-    public class TaskService : BaseApiService
+    public class TaskService : AuthorizedApiService
     {
         private const string RebuildSearchIndexKey = "RebuildSearchIndexTask";
 
@@ -43,17 +44,17 @@ namespace StrmAssistant.Web.Service
 
         public object Post(RebuildSearchIndex request)
         {
-            var user = GetUserForRequest(null);
+            var decision = RequireAdministrator("RebuildSearchIndex", out _);
 
-            if (user != null && !user.Policy.IsAdministrator)
+            if (decision != RequestAuthorization.AccessDecision.Allowed)
             {
-                return new RebuildSearchIndexResponse();
+                return new RebuildSearchIndexResponse { Message = Refuse("RebuildSearchIndex", decision) };
             }
 
             if (!Plugin.Instance.GetPluginOptions().SearchOptions.EnableChineseSearch)
             {
                 Plugin.Instance.Logger.Info("SearchIndexRebuild - Chinese search is disabled");
-                return new RebuildSearchIndexResponse();
+                return new RebuildSearchIndexResponse { Message = "中文搜索未启用。" };
             }
 
             var worker = _taskManager.ScheduledTasks
@@ -68,7 +69,7 @@ namespace StrmAssistant.Web.Service
                 if (searchIndexService is null)
                 {
                     Plugin.Instance.Logger.Warn("SearchIndexRebuild - SearchIndexService is not ready");
-                    return new RebuildSearchIndexResponse();
+                    return new RebuildSearchIndexResponse { Message = "搜索索引服务尚未就绪。" };
                 }
 
                 // Fire-and-forget must not swallow the build failure: observe it here so the
@@ -97,7 +98,7 @@ namespace StrmAssistant.Web.Service
             catch (Exception e)
             {
                 Plugin.Instance.Logger.Info("SearchIndexRebuild - Failed to queue: " + e.Message);
-                return new RebuildSearchIndexResponse();
+                return new RebuildSearchIndexResponse { Message = "排队失败：" + e.Message };
             }
 
             return new RebuildSearchIndexResponse { Queued = true, TaskName = worker.Name };

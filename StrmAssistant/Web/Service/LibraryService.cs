@@ -15,7 +15,7 @@ using System.Linq;
 
 namespace StrmAssistant.Web.Service
 {
-    public class LibraryService : BaseApiService
+    public class LibraryService : AuthorizedApiService
     {
         /// <summary>The plugin log, independent of the per-request logger of the base service.</summary>
         private ILogger PluginLog => Plugin.Instance?.Logger;
@@ -144,21 +144,33 @@ namespace StrmAssistant.Web.Service
             }
         }
 
-        public void Any(SplitMultiVersion request)
+        public object Any(SplitMultiVersion request)
         {
-            if (Plugin.Instance.GetPluginOptions().ExperienceEnhanceOptions.MergeMultiVersion != true) return;
+            if (Plugin.Instance?.GetPluginOptions()?.ExperienceEnhanceOptions?.MergeMultiVersion != true)
+            {
+                return new SplitMultiVersionResponse { Message = "未启用拆分多版本。" };
+            }
 
-            var user = GetUserForRequest(null);
+            var decision = RequireAdministrator("SplitMultiVersion", out _);
 
-            if (user != null && !user.Policy.IsAdministrator) return;
+            if (decision != RequestAuthorization.AccessDecision.Allowed)
+            {
+                return new SplitMultiVersionResponse { Message = Refuse("SplitMultiVersion", decision) };
+            }
 
             var item = ItemIdResolver.TryGet(_libraryManager, request?.Id, "SplitMultiVersion");
 
-            if (!(item is Movie movie) || !(movie is Video video)) return;
+            if (!(item is Movie movie) || !(movie is Video video))
+            {
+                return new SplitMultiVersionResponse { Message = "找不到该影片。" };
+            }
 
             var alternateVersionIds = video.GetAlternateVersionIds();
 
-            if (alternateVersionIds.Count == 0) return;
+            if (alternateVersionIds.Count == 0)
+            {
+                return new SplitMultiVersionResponse { Message = "该影片没有多个版本。" };
+            }
 
             var versions = CollectVersions(movie, alternateVersionIds);
 
@@ -174,6 +186,8 @@ namespace StrmAssistant.Web.Service
             {
                 PluginLog?.Info($"SplitMultiVersion - Movie split: {version.Name} - {version.Path}");
             }
+
+            return new SplitMultiVersionResponse { Success = true };
         }
 
         /// <summary>Every version of the movie, the movie itself first.</summary>

@@ -68,11 +68,11 @@ namespace StrmAssistant.Web.Service
 
         public object Post(CancelDashboardTask request)
         {
-            var user = GetUserForRequest(null);
+            var decision = RequireAdministrator("DashboardCancel", out _);
 
-            if (user != null && !user.Policy.IsAdministrator)
+            if (decision != RequestAuthorization.AccessDecision.Allowed)
             {
-                return new CancelDashboardTaskResponse { Message = "无权限。" };
+                return new CancelDashboardTaskResponse { Message = Refuse("DashboardCancel", decision) };
             }
 
             if (Plugin.Instance?.GetPluginOptions()?.ExperienceEnhanceOptions?.EnableDashboardPanel != true)

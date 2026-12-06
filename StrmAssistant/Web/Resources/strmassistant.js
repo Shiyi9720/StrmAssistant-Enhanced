@@ -228,9 +228,13 @@
                     url: apiClient.getUrl(`Items/${itemId}/SplitMultiVersion`),
                     data: {},
                     contentType: 'application/json'
-                }).then(function () {
-                    toast(successText);
-                    setTimeout(function () { window.location.reload(); }, 800);
+                }).then(function (result) {
+                    if (result && result.Success) {
+                        toast(successText);
+                        setTimeout(function () { window.location.reload(); }, 800);
+                        return;
+                    }
+                    toast((result && result.Message) ? result.Message : failureText);
                 }, function () {
                     toast(failureText);
                 }).finally(function () {
