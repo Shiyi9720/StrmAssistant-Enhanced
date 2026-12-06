@@ -11,8 +11,16 @@ namespace StrmAssistant.Options
     /// filled in by <see cref="Plugin"/> when the options page is built; the three hidden
     /// switches are set outside the generic editor (debug start-up and update-check auth).
     /// </summary>
-    public class AboutOptions : EditableOptionsBase
+    /// <remarks>
+    /// The hidden switches keep their own backing fields: the generic editor never shows them,
+    /// so they are read and written by the plugin itself only.
+    /// </remarks>
+    public sealed class AboutOptions : EditableOptionsBase
     {
+        private bool _debugMode;
+        private string _githubToken = string.Empty;
+        private string _githubProxy = string.Empty;
+
         [DisplayNameL("AboutOptions_EditorTitle_About", typeof(Resources))]
         public override string EditorTitle => Resources.AboutOptions_EditorTitle_About;
 
@@ -24,14 +32,26 @@ namespace StrmAssistant.Options
         /// gives the next server start a verbose logger rather than a permanent setting.
         /// </summary>
         [Browsable(false)]
-        public bool DebugMode { get; set; }
+        public bool DebugMode
+        {
+            get => _debugMode;
+            set => _debugMode = value;
+        }
 
         /// <summary>Optional GitHub token for the update check, used when the API rate-limits us.</summary>
         [Browsable(false)]
-        public string GitHubToken { get; set; } = string.Empty;
+        public string GitHubToken
+        {
+            get => _githubToken;
+            set => _githubToken = value;
+        }
 
         /// <summary>Optional proxy prefix for the GitHub update request.</summary>
         [Browsable(false)]
-        public string GitHubProxy { get; set; } = string.Empty;
+        public string GitHubProxy
+        {
+            get => _githubProxy;
+            set => _githubProxy = value;
+        }
     }
 }
