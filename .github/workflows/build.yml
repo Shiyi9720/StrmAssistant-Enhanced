@@ -19,7 +19,7 @@ jobs:
 
       # 插件依赖 Emby 服务端程序集（专有 DLL，不进版本库）。构建前从
       # Emby 官方发布物（MediaBrowser/Emby.Releases，tag 即 targetAbi
-      # 4.10.2.0，与 csproj 期望完全一致）下载服务端 deb，
+      # 4.10.3.0，与 csproj 期望完全一致）下载服务端 deb，
       # 解出插件所需的 7 个程序集放到 lib/emby/。版本由 tag 锁定。
       - name: Prepare Emby SDK
         run: |

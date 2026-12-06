@@ -58,7 +58,7 @@ s = proj.read_text(encoding="utf-8")
 s = re.sub(r"<AssemblyVersion>[^<]*</AssemblyVersion>", f"<AssemblyVersion>{ver}</AssemblyVersion>", s)
 s = re.sub(r"<FileVersion>[^<]*</FileVersion>", f"<FileVersion>{ver}</FileVersion>", s)
 s = re.sub(r"<InformationalVersion>[^<]*</InformationalVersion>",
-           f"<InformationalVersion>{ver}+emby.4.10.2.0</InformationalVersion>", s)
+           f"<InformationalVersion>{ver}+emby.4.10.3.0</InformationalVersion>", s)
 proj.write_text(s, encoding="utf-8")
 print("   版本号已写入", proj)
 PY
@@ -114,7 +114,7 @@ versions = [v for v in entry.get("versions", []) if v.get("version") != ver]
 versions.insert(0, {
     "version": ver,
     "changelog": changelog or f"{ver}",
-    "targetAbi": "4.10.2.0",
+    "targetAbi": "4.10.3.0",
     "sourceUrl": f"https://github.com/{slug}/releases/download/{tag}/StrmAssistant-{ver}.zip",
     "checksum": checksum,
     "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -151,13 +151,13 @@ ver, out = sys.argv[1], pathlib.Path(sys.argv[2])
 text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
 m = re.search(rf"^##\s+{re.escape(ver)}[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.S | re.M)
 body = (m.group(1).strip() if m else ver)
-out.write_text(f"**版本 {ver}**｜适配 Emby 4.10.2（`4.10.2.0`）\n\n{body}\n\n"
+out.write_text(f"**版本 {ver}**｜适配 Emby 4.10.3（`4.10.3.0`）\n\n{body}\n\n"
                "**升级方式**：插件内置 `Update Plugin` 任务会自动更新主程序；若本次改动了依赖或中文资源，请下载完整包覆盖。\n",
                encoding="utf-8")
 PY
 fi
 gh release create "$TAG" --repo "$REPO_SLUG" --target "$BRANCH" \
-  --title "$TAG for Emby 4.10.2 (4.10.2.0)" \
+  --title "$TAG for Emby 4.10.3 (4.10.3.0)" \
   --notes-file "$NOTES" \
   "$DIST/$FULL_ZIP" "$DIST/$CAT_ZIP" "$DIST/plugins/StrmAssistantLite.dll"
 

@@ -1,8 +1,8 @@
 # Strm Assistant · Enhanced build for Emby 4.10
 
-An unofficial plugin build for **Emby Server 4.10.2**, independently implemented, covering Chinese-language libraries, STRM playback and multi-version management.
+An unofficial plugin build for **Emby Server 4.10.3**, independently implemented, covering Chinese-language libraries, STRM playback and multi-version management.
 
-- Assembly version target: `4.10.2.0` (Emby 4.10.2 stable)
+- Assembly version target: `4.10.3.0` (Emby 4.10.3 stable)
 - Platforms: Linux x64 / arm64, macOS
 - License: MIT
 
@@ -46,7 +46,7 @@ An unofficial plugin build for **Emby Server 4.10.2**, independently implemented
 
 ## Install
 
-1. Verify Emby 4.10.2 with assembly version `4.10.2.0` (otherwise the plugin is rejected with `LoaderException`).
+1. Verify Emby 4.10.3 with assembly version `4.10.3.0` (otherwise the plugin is rejected with `LoaderException`).
 2. Back up your existing plugin folder.
 3. Copy the whole `plugins/` folder from the release package into the Emby plugins directory, keeping `StrmAssistantLite.deps/`, `zh/` and `zh-hant/` intact.
 4. Restart Emby.
