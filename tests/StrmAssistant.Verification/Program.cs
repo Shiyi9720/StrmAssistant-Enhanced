@@ -54,6 +54,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "J16ProxyContentType", J16ProxyContentTypeTests.Run);
             RunGroup(runner, "QueueDispatch", QueueDispatchTests.Run);
             RunGroup(runner, "WorkerStopSignal", WorkerStopSignalTests.Run);
+            RunGroup(runner, "CustomFfprobeIntegrity", CustomFfprobeIntegrityTests.Run);
 
             return runner.Finish();
         }
