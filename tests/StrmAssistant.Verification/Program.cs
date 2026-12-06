@@ -52,6 +52,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "PluginVersionText", PluginVersionTextTests.Run);
             RunGroup(runner, "ModAvailability", ModAvailabilityTests.Run);
             RunGroup(runner, "J16ProxyContentType", J16ProxyContentTypeTests.Run);
+            RunGroup(runner, "QueueDispatch", QueueDispatchTests.Run);
 
             return runner.Finish();
         }

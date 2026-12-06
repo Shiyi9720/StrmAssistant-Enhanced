@@ -560,8 +560,12 @@ namespace StrmAssistant.Common
                                 break;
                             }
 
-                            var task = Task.Run(() => ProcessMediaInfoItemAsync(taskItem, cooldownSeconds,
-                                isFavorite, cancellationToken), cancellationToken);
+                            // Never dispatch with the token: a cancellation that lands between the
+                            // check above and the scheduling would make Task.Run skip the delegate,
+                            // and its finally is what releases this item's permit and completes its
+                            // pending marker (see QueueDispatch).
+                            var task = QueueDispatch.Start(() => ProcessMediaInfoItemAsync(taskItem,
+                                cooldownSeconds, isFavorite, cancellationToken), cancellationToken);
                             tasks.Add(task);
                             dispatchedIndex = itemIndex + 1;
                         }
@@ -749,7 +753,9 @@ namespace StrmAssistant.Common
                                     break;
                                 }
 
-                                var task = Task.Run(async () =>
+                                // See QueueDispatch: the delegate's finally releases the fingerprint
+                                // permit, so the dispatch must not let a late cancellation skip it.
+                                var task = QueueDispatch.Start(async () =>
                                 {
                                     var skipped = await ProcessFingerprintEpisodeAsync(taskItem, enableImageCapture,
                                         cooldownSeconds, cancellationToken).ConfigureAwait(false);
@@ -1052,8 +1058,10 @@ namespace StrmAssistant.Common
                                 break;
                             }
 
-                            var task = Task.Run(() => RefreshEpisodeItemAsync(taskItem, tier2MaxConcurrentCount,
-                                cancellationToken), cancellationToken);
+                            // See QueueDispatch: the delegate's finally releases the tier2 permit, so
+                            // the dispatch must not let a late cancellation skip it.
+                            var task = QueueDispatch.Start(() => RefreshEpisodeItemAsync(taskItem,
+                                tier2MaxConcurrentCount, cancellationToken), cancellationToken);
                             tasks.Add(task);
                         }
 
