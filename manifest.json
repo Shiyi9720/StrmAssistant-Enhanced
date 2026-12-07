@@ -9,6 +9,15 @@
     "imageUrl": "https://raw.githubusercontent.com/Shiyi9720/StrmAssistant-Enhanced/main/StrmAssistant/Properties/thumb.png",
     "versions": [
       {
+        "version": "1.1.4",
+        "changelog": "新增 SkipDB.tv 片头片尾数据源（默认关闭）。\n\n- 在现有 IntroDb 双源（introdb.app → theintrodb.org）之后新增 SkipDB.tv 作为第三数据源，仅在启用后查询；任何网络/解析异常静默降级为「无数据」，不影响原有双源与指纹检测\n- 新增独立选项组 SkipDbOptions：启用开关（默认关闭）、可选 API Key（留空走公开读取、填了以 X-API-Key 发送）、时长智能平移、out-of-range 丢弃、置信度阈值、缓存天数，默认值与 IntroDb 对应项一致（50 / 30）\n- SkipDB 的置信度阈值与缓存天数独立于 IntroDb 调节；recap/preview 忽略，outro 缺结束映射为开放结尾\n- 修复 SkipDB 请求 URL 缺少 /api 前缀、以及响应段信息嵌套在 segments 对象下的两个解析问题\n- 默认关闭时行为与 1.1.3 一致；默认源顺序 introdb.app → theintrodb.org → SkipDB",
+        "targetAbi": "4.10.3.0",
+        "sourceUrl": "https://github.com/Shiyi9720/StrmAssistant-Enhanced/releases/download/v1.1.4/StrmAssistant-1.1.4.zip",
+        "checksum": "F832C0E7CB4FC32D2B68B715FC528C21",
+        "timestamp": "2026-12-07T11:25:32Z",
+        "dependencies": []
+      },
+      {
         "version": "1.1.3",
         "changelog": "对齐 Emby 4.10.3 的重新构建版。\n\n- 适配程序集版本由 `4.10.2.0`（Emby 4.10.2）更新为 `4.10.3.0`（Emby 4.10.3）\n- 以 Emby 4.10.3 服务端程序集重新编译；未改动任何业务代码、配置项、依赖与中文资源，行为与 1.1.2 一致\n- 已完成 8096 生产实例加载与功能快速回归\n- 本版为本地构建验证版，尚未发布 GitHub Release",
         "targetAbi": "4.10.3.0",
