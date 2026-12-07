@@ -8,6 +8,7 @@ using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.MediaInfo;
+using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Tasks;
 using StrmAssistant.Options;
 using System;
@@ -60,8 +61,14 @@ namespace StrmAssistant.Common
         private readonly Dictionary<string, byte> _favoriteSubscribed =
             new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
 
+        // Entities the in-library channel item is matched to and already marked played. Keyed by
+        // user + entry id so a repeated browse does not re-write the same row.
+        private readonly HashSet<string> _playedSynced = new HashSet<string>(StringComparer.Ordinal);
+
         private LibraryCacheEntry _libraryCache;
         private string _settingsSignature;
+        private Channel _channelEntity;
+        private string _channelEntityName;
 
         public DiscoverApi(ILibraryManager libraryManager, IUserDataManager userDataManager,
             ITaskManager taskManager, IServerApplicationHost appHost)
@@ -115,6 +122,15 @@ namespace StrmAssistant.Common
                 {
                     _collections.Clear();
                     _libraryCache = null;
+                    // A changed channel name means a different channel entity and freshly created
+                    // item entities, so the cached entity and the play-sync guards are stale.
+                    if (!string.Equals(_channelEntityName, ChannelName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _channelEntity = null;
+                        _channelEntityName = null;
+                        _playedSynced.Clear();
+                    }
+
                     _settingsSignature = signature;
                 }
             }
@@ -207,6 +223,7 @@ namespace StrmAssistant.Common
             var index = GetLibraryIndex();
             var items = page.Take(count).ToList();
             var result = new List<ChannelItemInfo>(items.Count);
+            var inLibrary = new List<string>();
 
             foreach (var item in items)
             {
@@ -217,15 +234,21 @@ namespace StrmAssistant.Common
                     : "movie";
                 var year = ParseYear(item.Year) ?? DiscoverText.YearFromSubtitle(item.Subtitle);
                 var match = index.Match(item.DoubanId, item.Title, year, kind);
+                var entryId = DiscoverChannelIds.Entry(item.DoubanId, kind);
                 var overview = DiscoverEntryProjection.BuildOverview(item.Description, item.Subtitle, match);
                 if (options.SubscribeEnabled)
                 {
                     overview += "\n\n在条目详情页点心形收藏即可订阅到 MoviePilot。";
                 }
 
+                if (DiscoverPlayedMapper.MapsToPlayed(match))
+                {
+                    inLibrary.Add(entryId);
+                }
+
                 result.Add(new ChannelItemInfo
                 {
-                    Id = DiscoverChannelIds.Entry(item.DoubanId, kind),
+                    Id = entryId,
                     Name = item.Title,
                     Type = ChannelItemType.Media,
                     MediaType = ChannelMediaType.Video,
@@ -247,10 +270,139 @@ namespace StrmAssistant.Common
                 });
             }
 
+            // Persist the "在库 => 已播放" mapping on the channel's own persisted item entities so
+            // Emby's played/unplayed filter can separate 已在库 from 缺失. Best effort.
+            SyncPlayedState(inLibrary);
+
             if (result.Count == 0)
             {
                 result.Add(MessageFolder("合集暂无条目", DiscoverChannelIds.Collection(collectionId),
                     "豆瓣合集 " + collectionId + " 返回了 0 条可展示的条目。"));
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Marks the channel item entities of in-library entries as played for every user. Emby
+        /// stores user data against the persisted channel item entity (ChannelItemInfo has no user
+        /// data field in 4.10.x) and never tells a channel which user is browsing, so the played
+        /// flag is written for all users. Only done once per (user, entry); failures are ignored.
+        /// </summary>
+        private void SyncPlayedState(IReadOnlyList<string> entryIds)
+        {
+            if (_userDataManager is null || entryIds is null || entryIds.Count == 0) return;
+
+            var users = Plugin.Instance?.UserManager?.GetUsers(new UserQuery())?.Items;
+            if (users is null) return;
+
+            var channel = GetChannelEntity();
+            if (channel is null) return;
+
+            var entities = ResolveChannelItemEntities(channel);
+            if (entities.Count == 0) return;
+
+            foreach (var user in users)
+            {
+                if (user is null) continue;
+
+                foreach (var entryId in entryIds)
+                {
+                    if (entryId is null) continue;
+                    if (!entities.TryGetValue(entryId, out var entity)) continue;
+
+                    var key = user.InternalId + "|" + entryId;
+                    if (!_playedSynced.Add(key)) continue;
+
+                    try
+                    {
+                        _userDataManager.SaveUserData(user.InternalId, entity,
+                            new UserItemData
+                            {
+                                Played = true,
+                                PlayCount = 1,
+                                LastPlayedDate = DateTimeOffset.UtcNow
+                            }, UserDataSaveReason.Import, CancellationToken.None);
+                    }
+                    catch (Exception e)
+                    {
+                        // Allow a retry on the next browse if the write failed.
+                        _playedSynced.Remove(key);
+                        _logger?.Debug("Discover - in-library play sync failed for " + entryId + ": " +
+                                       e.Message);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Finds the channel's own BaseItem by name, cached until the name changes.</summary>
+        private Channel GetChannelEntity()
+        {
+            if (_libraryManager is null) return null;
+
+            var name = ChannelName;
+
+            lock (_gate)
+            {
+                if (_channelEntity != null && !string.IsNullOrEmpty(_channelEntityName) &&
+                    string.Equals(_channelEntityName, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return _channelEntity;
+                }
+            }
+
+            try
+            {
+                var items = _libraryManager.GetItemList(new InternalItemsQuery
+                {
+                    Recursive = true,
+                    IncludeItemTypes = new[] { "Channel" }
+                });
+
+                foreach (var item in items)
+                {
+                    if (!(item is Channel channel)) continue;
+                    if (!string.Equals(channel.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    lock (_gate)
+                    {
+                        _channelEntity = channel;
+                        _channelEntityName = name;
+                    }
+
+                    return channel;
+                }
+            }
+            catch (Exception e)
+            {
+                _logger?.Debug("Discover - channel entity lookup failed: " + e.Message);
+            }
+
+            return null;
+        }
+
+        /// <summary>Maps each persisted channel entry entity's ExternalId (our entry id) to it.</summary>
+        private Dictionary<string, BaseItem> ResolveChannelItemEntities(Channel channel)
+        {
+            var result = new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                var items = channel.GetItems(new InternalItemsQuery { Recursive = true }, null,
+                    CancellationToken.None).Items;
+
+                foreach (var item in items)
+                {
+                    if (item?.ExternalId is null) continue;
+                    if (!item.ExternalId.StartsWith(DiscoverChannelIds.EntryPrefix, StringComparison.Ordinal))
+                        continue;
+
+                    result[item.ExternalId] = item;
+                }
+            }
+            catch (Exception e)
+            {
+                _logger?.Debug("Discover - channel item lookup failed: " + e.Message);
             }
 
             return result;

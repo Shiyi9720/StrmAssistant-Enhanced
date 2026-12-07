@@ -145,6 +145,19 @@ namespace StrmAssistant.Common
     }
 
     /// <summary>
+    /// Maps a library match to the channel item's played flag: an entry that is in the user's
+    /// library is reported as played, a missing one as unplayed. Emby applies its played/unplayed
+    /// filters against the persisted user data, so the channel persists this mapping.
+    /// </summary>
+    public static class DiscoverPlayedMapper
+    {
+        public static bool MapsToPlayed(DiscoverMatch match)
+        {
+            return match != null && match.InLibrary;
+        }
+    }
+
+    /// <summary>
     /// Matches a Douban entry against the local library. The Douban id is authoritative when a
     /// library item carries one; otherwise an exact normalized title (+ year) wins. Contains
     /// matching is deliberately excluded so a channel never reports "已在库" for a sequel with a
