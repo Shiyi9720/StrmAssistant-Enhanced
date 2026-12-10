@@ -15,6 +15,16 @@
 
 本构建为独立实现，代码自行编写，不派生自任何其它项目；能力清单见下。
 
+## 致谢
+
+本项目最初以 **Emby 神医助手（Strm Assistant）** 为灵感与起点，原作者 [sjtuross](https://github.com/sjtuross)（GitHub 曾用名 **sjtuross**）。
+
+- 原项目：[sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant)
+- 原项目许可：[GPL-3.0](LICENSE)
+- 特此感谢原作者的贡献与开源共享。
+
+> 本项目是在 Emby 4.10 上从零独立实现的构建，代码与[原项目](https://github.com/sjtuross/StrmAssistant)不共享实现；功能设计与发展路径上受原项目启发，特此注明与致谢。
+
 ## 能力清单
 
 ### 播放与扫描
@@ -130,6 +140,7 @@
 
 - 本仓库以 **MIT** 发布，全文见 [LICENSE](LICENSE)
 - 作者：Shiyi9720，仓库 [Shiyi9720/StrmAssistant-Enhanced](https://github.com/Shiyi9720/StrmAssistant-Enhanced)
+- 本项目受 [sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant)（Emby 神医助手，GPL-3.0）启发，特此向原作者 [sjtuross](https://github.com/sjtuross) 致谢
 - 第三方依赖及其许可见 [NOTICE.md](NOTICE.md)
 
 ## English
