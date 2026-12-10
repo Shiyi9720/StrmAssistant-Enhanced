@@ -369,6 +369,9 @@
   <data name="AboutOptions_EditorTitle_About" xml:space="preserve">
     <value>About</value>
   </data>
+  <data name="Acknowledgement" xml:space="preserve">
+    <value>Thanks to sjtuross's StrmAssistant: this project's UI and feature design originate from the original author.</value>
+  </data>
   <data name="IntroSkipOptions_UserScope_User_Scope" xml:space="preserve">
     <value>Allowed Users</value>
   </data>

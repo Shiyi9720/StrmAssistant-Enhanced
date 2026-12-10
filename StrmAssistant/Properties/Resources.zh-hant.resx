@@ -281,6 +281,9 @@
   <data name="AboutOptions_EditorTitle_About" xml:space="preserve">
     <value>關於</value>
   </data>
+  <data name="Acknowledgement" xml:space="preserve">
+    <value>感謝 sjtuross 的神醫助手：本專案的介面與功能設計源自原作者，在此致謝。</value>
+  </data>
   <data name="IntroSkipOptions_UserScope_User_Scope" xml:space="preserve">
     <value>允許的用戶</value>
   </data>

@@ -51,6 +51,14 @@ namespace StrmAssistant.Properties
             }
         }
         /// <summary>
+        ///   Looks up a localized string similar to Acknowledgement.
+        /// </summary>
+        public static string Acknowledgement {
+            get {
+                return ResourceManager.GetString("Acknowledgement", resourceCulture);
+            }
+        }
+        /// <summary>
         ///   Looks up a localized string similar to AreYouSureToContinue.
         /// </summary>
         public static string AreYouSureToContinue {

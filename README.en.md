@@ -81,6 +81,10 @@ Settings live in `Strm Assistant.json`; upgrading from an older version keeps yo
 - Author: Shiyi9720; repository [Shiyi9720/StrmAssistant-Enhanced](https://github.com/Shiyi9720/StrmAssistant-Enhanced)
 - Third-party dependencies: see [NOTICE.md](NOTICE.md)
 
+### Acknowledgements
+
+Thanks to [sjtuross's StrmAssistant](https://github.com/sjtuross/StrmAssistant): this project's UI and feature design originate from the original author.
+
 ## 中文
 
 [中文说明](README.md)
