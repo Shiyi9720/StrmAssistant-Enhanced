@@ -4,9 +4,10 @@
 
 ## 本项目
 
-- **神医助手 / Strm Assistant** — 作者：Shiyi9720，仓库 <https://github.com/Shiyi9720/StrmAssistant-Enhanced>
-  - 许可：MIT（全文见 `LICENSE`）
-  - 本项目为独立实现，代码自行编写，不派生自任何其它项目，也不包含其它项目的源代码或版权声明
+- **神医助手 / Strm Assistant · Emby 4.10 增强版** — 仓库 <https://github.com/Shiyi9720/StrmAssistant-Enhanced>
+  - 许可：**GPL-3.0**（全文见 `LICENSE`）
+  - 原作者：[sjtuross](https://github.com/sjtuross)（GitHub 曾用名 sjtuross），原项目 [sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant)
+  - 本项目是原项目针对 Emby 4.10 的衍生增强版，版权归原作者及本项目贡献者所有；依照原项目的 GPL-3.0 许可发布。
 
 ## 运行时依赖（随插件包分发于 `StrmAssistantLite.deps/`）
 
