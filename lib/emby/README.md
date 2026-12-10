@@ -12,4 +12,4 @@ Emby 插件的程序集版本必须与服务器**完全一致**，否则 Emby �
     docker cp emby:/system/Emby.Media.Model.dll     lib/emby/
     docker cp emby:/system/Emby.Web.GenericEdit.dll lib/emby/
 
-csproj 会自动检测本目录（不存在时回退 NuGet SDK 包）。DLL 属 Emby 专有组件，**不要提交**。
+csproj 会自动检测本目录；该目录不存在时**不会**回退到 NuGet SDK 包，请先把上述服务端 DLL 放进 `lib/emby/`。DLL 属 Emby 专有组件，**不要提交**。
