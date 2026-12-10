@@ -75,6 +75,15 @@ Settings live in `Strm Assistant.json`; upgrading from an older version keeps yo
 - Does not bypass licensing or DRM, and does not unlock paid features.
 - Provided as-is, without warranty.
 
+## Acknowledgements
+
+This project was originally inspired by **Emby Strm Assistant** (神医助手). Many thanks to the original author [sjtuross](https://github.com/sjtuross) (formerly known as **sjtuross** on GitHub).
+
+- Original project: [sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant)
+- Original license: [GPL-3.0](LICENSE)
+
+> This is an independent, from-scratch implementation for Emby 4.10; the code is not shared with the [original project](https://github.com/sjtuross/StrmAssistant), but its feature design and roadmap inspired this build. Full credit and thanks to the original author.
+
 ## License and credits
 
 - Released under **MIT**; see [LICENSE](LICENSE)
