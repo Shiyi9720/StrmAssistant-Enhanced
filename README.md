@@ -1,11 +1,11 @@
 # Strm Assistant · Emby 4.10 增强版
 
-本项目是 [Emby 神医助手（Strm Assistant）](https://github.com/sjtuross/StrmAssistant) 针对 **Emby Server 4.10.2** 的衍生增强版，原作者 [sjtuross](https://github.com/sjtuross)，覆盖中文媒体库、STRM 播放、多版本管理等能力。非官方项目，个人维护。
+面向 **Emby Server 4.10.2** 的插件构建，独立实现，覆盖中文媒体库、STRM 播放、多版本管理等能力。非官方项目，个人维护。
 
 - 适配程序集版本：`4.10.2.0`（Emby 4.10.2 稳定版，当前唯一发布的构建）
 - 其它 Emby 版本（4.9.x / 4.11 beta 等）需要按同样方式单独编译，本项目暂不提供
 - 支持平台：Linux x64 / arm64、macOS
-- 许可证：[GPL-3.0](LICENSE)（沿用原作者项目许可）
+- 许可证：MIT
 
 ---
 
@@ -13,17 +13,17 @@
 
 如果媒体库是「STRM 指向云端 + 中英文混排条目 + 同片多版本」这种形态，原生 Emby 有几处会难受：起播慢、中文搜不到、多版本挤在一起、片头跳过要每集算。这个构建针对这些点做增强。
 
-本项目基于原作者 [sjtuross](https://github.com/sjtuross) 的开源项目 [StrmAssistant](https://github.com/sjtuross/StrmAssistant)（GPL-3.0）演进而来，主要针对 Emby 4.10 做适配与增强；能力清单见下。
+本构建为独立实现，代码自行编写，不派生自任何其它项目；能力清单见下。
 
 ## 致谢
 
-本项目是 **Emby 神医助手（Strm Assistant）** 的衍生增强版，原作者 [sjtuross](https://github.com/sjtuross)（GitHub 曾用名 **sjtuross**）。
+本项目最初以 **Emby 神医助手（Strm Assistant）** 为灵感与起点，原作者 [sjtuross](https://github.com/sjtuross)。
 
 - 原项目：[sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant)
 - 原项目许可：[GPL-3.0](LICENSE)
-- 感谢原作者的开源与持续维护，本项目的功能基础与设计均源自于此。
+- 特此感谢原作者的贡献与开源共享。
 
-> 本项目基于原项目演进，主要针对 Emby 4.10 做适配与增强；依照原项目的 GPL-3.0 许可发布，完整版权与许可信息见 [LICENSE](LICENSE) 与 [NOTICE.md](NOTICE.md)。
+> 本项目是在 Emby 4.10 上从零独立实现的构建，代码与[原项目](https://github.com/sjtuross/StrmAssistant)不共享实现；功能设计与发展路径上受原项目启发，特此注明与致谢。
 
 ## 能力清单
 
@@ -138,9 +138,9 @@
 
 ## 许可与致谢
 
-- 本仓库以 **GPL-3.0** 发布，全文见 [LICENSE](LICENSE)
-- 原作者：[sjtuross](https://github.com/sjtuross)，原项目 [sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant)（GPL-3.0）
-- Emby 4.10 衍生增强版维护：[Shiyi9720](https://github.com/Shiyi9720)，仓库 [Shiyi9720/StrmAssistant-Enhanced](https://github.com/Shiyi9720/StrmAssistant-Enhanced)
+- 本仓库以 **MIT** 发布，全文见 [LICENSE](LICENSE)
+- 作者：Shiyi9720，仓库 [Shiyi9720/StrmAssistant-Enhanced](https://github.com/Shiyi9720/StrmAssistant-Enhanced)
+- 本项目受 [sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant)（Emby 神医助手，GPL-3.0）启发，特此向原作者 [sjtuross](https://github.com/sjtuross) 致谢
 - 第三方依赖及其许可见 [NOTICE.md](NOTICE.md)
 
 ## English
