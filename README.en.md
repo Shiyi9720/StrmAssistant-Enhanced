@@ -1,10 +1,10 @@
 # Strm Assistant · Enhanced build for Emby 4.10
 
-An unofficial plugin build for **Emby Server 4.10.2**, independently implemented, covering Chinese-language libraries, STRM playback and multi-version management.
+An enhanced derivative of [Emby Strm Assistant](https://github.com/sjtuross/StrmAssistant) for **Emby Server 4.10.2**, by the original author [sjtuross](https://github.com/sjtuross). Covers Chinese-language libraries, STRM playback and multi-version management.
 
 - Assembly version target: `4.10.2.0` (Emby 4.10.2 stable)
 - Platforms: Linux x64 / arm64, macOS
-- License: MIT
+- License: [GPL-3.0](LICENSE) (inherited from the original project)
 
 ## What it adds
 
@@ -77,17 +77,18 @@ Settings live in `Strm Assistant.json`; upgrading from an older version keeps yo
 
 ## Acknowledgements
 
-This project was originally inspired by **Emby Strm Assistant** (神医助手). Many thanks to the original author [sjtuross](https://github.com/sjtuross).
+This project is a derivative and enhanced build of **Emby Strm Assistant** (神医助手). Credit and thanks to the original author [sjtuross](https://github.com/sjtuross).
 
 - Original project: [sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant)
 - Original license: [GPL-3.0](LICENSE)
 
-> This is an independent, from-scratch implementation for Emby 4.10; the code is not shared with the [original project](https://github.com/sjtuross/StrmAssistant), but its feature design and roadmap inspired this build. Full credit and thanks to the original author.
+> This build is based on the original project, adapted and enhanced for Emby 4.10, and is released under the original project's GPL-3.0 license. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for full copyright and licensing details.
 
 ## License and credits
 
-- Released under **MIT**; see [LICENSE](LICENSE)
-- Author: Shiyi9720; repository [Shiyi9720/StrmAssistant-Enhanced](https://github.com/Shiyi9720/StrmAssistant-Enhanced)
+- Released under **GPL-3.0**; see [LICENSE](LICENSE)
+- Original author: [sjtuross](https://github.com/sjtuross); original project [sjtuross/StrmAssistant](https://github.com/sjtuross/StrmAssistant) (GPL-3.0)
+- Emby 4.10 enhanced build maintained by [Shiyi9720](https://github.com/Shiyi9720); repository [Shiyi9720/StrmAssistant-Enhanced](https://github.com/Shiyi9720/StrmAssistant-Enhanced)
 - Third-party dependencies: see [NOTICE.md](NOTICE.md)
 
 ## 中文
