@@ -29,10 +29,13 @@ namespace StrmAssistant.Common
     /// </summary>
     public sealed class SearchIndexService
     {
+        // 7: pinyin/initials keys for titles that mix Latin and Chinese are lower-case now
+        // (they used to be generated as "SpiderMan..."/"SMzzxz", which a compacted query could
+        // never match), so an index built before this fix lacks the reachable keys.
         // 6: external-id keys now carry provider prefixes (douban:/bgm:/tmdb:/imdb:/tvdb:), so
         // an old index lacks them; bumping the version forces a rebuild instead of serving the
         // bare-id-only keys. (5 was polyphonic pinyin readings.)
-        internal const int CurrentVersion = 6;
+        internal const int CurrentVersion = 7;
 
         // Tier order and comparison live in SearchIndexCore so the matcher and the callers
         // cannot drift apart.
