@@ -26,6 +26,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "SatelliteResourceManager", SatelliteResourceTests.Run);
             RunGroup(runner, "SatelliteNegativeCache", SatelliteNegativeCacheTests.Run);
             RunGroup(runner, "SearchPinyin", SearchPinyinTests.Run);
+            RunGroup(runner, "SearchIndexMatch", SearchIndexMatchTests.Run);
             RunGroup(runner, "OverrideImageMatcher", OverrideImageMatcherTests.Run);
             RunGroup(runner, "MediaInfoQueueAdmission", MediaInfoQueueAdmissionTests.Run);
             RunGroup(runner, "LibraryScopeParser", LibraryScopeParserTests.Run);
