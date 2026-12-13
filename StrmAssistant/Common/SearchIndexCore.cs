@@ -721,7 +721,7 @@ namespace StrmAssistant.Common
         }
     }
 
-internal sealed class SearchMatchOptions
+    internal sealed class SearchMatchOptions
     {
         public bool EnableChineseSearch = true;
         public bool PinyinSearch = true;

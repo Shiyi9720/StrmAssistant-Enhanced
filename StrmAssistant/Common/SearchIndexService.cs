@@ -138,10 +138,6 @@ namespace StrmAssistant.Common
         }
 
         /// <summary>
-        /// Called after plugin load. The first attempt is delayed so that a large index build or
-        /// load never competes with the server's own startup work.
-        /// </summary>
-        /// <summary>
         /// Total number of lookup keys across every tier. Null dictionaries mean the tier was not
         /// built (large library or option off) and simply contribute zero.
         /// </summary>
@@ -153,6 +149,10 @@ namespace StrmAssistant.Common
                    (lookup.Bigrams?.Count ?? 0) + (lookup.Unigrams?.Count ?? 0);
         }
 
+        /// <summary>
+        /// Called after plugin load. The first attempt is delayed so that a large index build or
+        /// load never competes with the server's own startup work.
+        /// </summary>
         public void Initialize()
         {
             EnsureStarted(TimeSpan.FromSeconds(15));
