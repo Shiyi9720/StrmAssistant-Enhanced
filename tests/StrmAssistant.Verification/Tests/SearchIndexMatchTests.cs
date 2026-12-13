@@ -200,14 +200,15 @@ namespace StrmAssistant.Verification
             var aliasMatches = Find(snapshot, "ltwj");
             runner.EqualLong("I6 alias initials match", 1, aliasMatches.Count);
 
-            var prefixMatches = Find(snapshot, "fanren");
-            runner.EqualLong("I6 pinyin prefix on empty result set", 0, prefixMatches.Count);
+            // A pinyin prefix must match the title it starts and nothing else.
+            var two = Snapshot(Entry(4, "某部电影", 2019, "雷霆万钧"), Entry(1, "凡人修仙传", 2020));
+            var prefix = Find(two, "fanren");
 
-            var fanren = Snapshot(Entry(1, "凡人修仙传", 2020));
-            var prefix = Find(fanren, "fanren");
-            runner.Check("I6 pinyin prefix hits title", prefix.Any(m => m.Name == "凡人修仙传"));
+            runner.EqualLong("I6 pinyin prefix matches one title", 1, prefix.Count);
+            runner.EqualString("I6 pinyin prefix title", "凡人修仙传",
+                prefix.FirstOrDefault()?.Name);
             runner.EqualLong("I6 pinyin prefix tier", SearchIndexCore.TierPrefix,
-                prefix.FirstOrDefault(m => m.Name == "凡人修仙传")?.Tier ?? -1);
+                prefix.FirstOrDefault()?.Tier ?? -1);
         }
     }
 }
