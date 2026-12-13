@@ -64,7 +64,7 @@ EMBY_MM="${EMBY_VERSION%.*}"          # 4.10.3 -> 4.10，用于产物命名
 RESOLVED_SLUG="$(gh repo view "$REPO_SLUG" --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)"
 
 if [ "$RESOLVED_SLUG" != "$REPO_SLUG" ]; then
-  echo "发布仓库校验失败：期望 $REPO_SLUG，gh 解析为 ${RESOLVED_SLUG:-<空>}" >&2
+  echo "发布仓库校验失败：期望 ${REPO_SLUG}，gh 解析为 ${RESOLVED_SLUG:-<空>}" >&2
   echo "请先 gh auth status 确认已登录，或用 REPO_SLUG / PUSH_REMOTE 覆盖。" >&2
   exit 1
 fi
@@ -75,7 +75,7 @@ if ! git remote get-url "$PUSH_REMOTE" >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "==> 版本 ${VERSION}（tag ${TAG}），仓库 $REPO_SLUG，推送远端 $PUSH_REMOTE"
+echo "==> 版本 ${VERSION}（tag ${TAG}），仓库 ${REPO_SLUG}，推送远端 ${PUSH_REMOTE}"
 
 # 1. 版本号
 python3 - "$PROJ" "$VERSION" "$EMBY_VERSION" <<'PY'
