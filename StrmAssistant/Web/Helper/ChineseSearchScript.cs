@@ -53,6 +53,10 @@ namespace StrmAssistant.Web.Helper
         // A folder-scoped search keeps Emby's native semantics: the index is library-wide and
         // the plugin search endpoint does not narrow by ParentId.
         if (options.ParentId) return false;
+        // A non-recursive query only looks at one level and IsNewOrPremiere is a native filter
+        // the plugin endpoint does not implement; both must keep Emby's own semantics.
+        if (options.Recursive === false) return false;
+        if (options.IsNewOrPremiere != null) return false;
         var types = toCsv(options.IncludeItemTypes);
         if (!types) return true;
         return types.split(',').some(function (type) {
@@ -73,19 +77,19 @@ namespace StrmAssistant.Web.Helper
         var nativeDepth = 0;
 
         // Resolves with the plugin result, or null when the plugin endpoint is unavailable or
-        // was never reachable; the caller then falls back to Emby's own search.
+        // was never reachable; the caller then falls back to Emby's own search. A synchronous
+        // throw (broken client, bad URL) must fall back as well instead of breaking search.
         function callIndex(self, query, signal) {
-            var url;
             try {
-                url = self.getUrl('StrmAssistant/Search', buildParams(query));
+                var url = self.getUrl('StrmAssistant/Search', buildParams(query));
+                return self.getJSON(url, signal).then(function (result) {
+                    return result && result.Available !== false ? result : null;
+                }, function () {
+                    return null;
+                });
             } catch (e) {
                 return null;
             }
-            return self.getJSON(url, signal).then(function (result) {
-                return result && result.Available !== false ? result : null;
-            }, function () {
-                return null;
-            });
         }
 
         proto.getItems = function (userId, options, signal) {
@@ -107,7 +111,9 @@ namespace StrmAssistant.Web.Helper
             proto.getSearchResults = function (query, signal) {
                 var self = this;
                 var args = arguments;
-                if (!query || !query.SearchTerm) return originalSearch.apply(self, args);
+                // The search page can be opened scoped to a library (ParentId) and its query
+                // carries the same restrictions getItems() does; use the same filter.
+                if (!isIndexableSearch(query)) return originalSearch.apply(self, args);
 
                 var pending = callIndex(self, query, signal);
                 if (!pending) return originalSearch.apply(self, args);
@@ -147,7 +153,9 @@ namespace StrmAssistant.Web.Helper
                 var connectionManager = modules && modules[0];
                 var apiClient = connectionManager && connectionManager.currentApiClient &&
                     connectionManager.currentApiClient();
-                if (apiClient && patch(apiClient)) clearInterval(timer);
+                try {
+                    if (apiClient && patch(apiClient)) clearInterval(timer);
+                } catch (e) { }
             }, function () { });
         } catch (e) { }
         if (attempts > 60) clearInterval(timer);

@@ -65,8 +65,15 @@ namespace StrmAssistant.Verification
                 script.Contains("if (!options || !options.SearchTerm) return false;"));
             runner.Check("C3 folder-scoped searches stay native",
                 script.Contains("if (options.ParentId) return false;"));
+            runner.Check("C3 non-recursive searches stay native",
+                script.Contains("if (options.Recursive === false) return false;"));
+            runner.Check("C3 IsNewOrPremiere searches stay native",
+                script.Contains("if (options.IsNewOrPremiere != null) return false;"));
             runner.Check("C3 type-restricted searches are filtered",
                 script.Contains("indexedTypes.indexOf(type.trim())"));
+            runner.Check("C3 getSearchResults uses the same filter",
+                script.Contains(
+                    "if (!isIndexableSearch(query)) return originalSearch.apply(self, args);"));
             runner.Check("C3 Person is not an indexed type",
                 !script.Contains("'Person'"));
 
@@ -85,13 +92,19 @@ namespace StrmAssistant.Verification
             runner.Section("C4. index-off and error responses fall back to Emby");
 
             var script = ChineseSearchScript.Build(true);
+            var compactScript = script
+                .Replace(" ", string.Empty)
+                .Replace("\n", string.Empty)
+                .Replace("\r", string.Empty);
 
             runner.Check("C4 endpoint",
                 script.Contains("self.getUrl('StrmAssistant/Search', buildParams(query))"));
             runner.Check("C4 Available false falls back",
                 script.Contains("result.Available !== false ? result : null"));
-            runner.Check("C4 request errors fall back",
-                script.Contains("function () {\n                return null;\n            }"));
+            runner.Check("C4 rejected requests fall back",
+                compactScript.Contains("function(){returnnull;}"));
+            runner.Check("C4 synchronous failures fall back",
+                compactScript.Contains("catch(e){returnnull;}"));
             runner.Check("C4 getItems falls back to original",
                 script.Contains("return result || originalItems.apply(self, args);"));
             runner.Check("C4 no recursion through native search",
