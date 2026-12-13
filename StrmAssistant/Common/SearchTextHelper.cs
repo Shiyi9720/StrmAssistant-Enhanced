@@ -236,7 +236,20 @@ namespace StrmAssistant.Common
             {
                 if (!IsCjk(c))
                 {
-                    if (char.IsLetterOrDigit(c)) parts.Add(new List<string> { c.ToString() });
+                    // Non-Chinese characters keep their place in the spelling, but through the
+                    // same Compact projection every index key and query use. Without it a title
+                    // such as "Spider-Man 蜘蛛侠传" produced mixed-case spellings
+                    // ("SpiderMan...", initials "SMzzxz") that a lower-cased query could never
+                    // match.
+                    if (!char.IsLetterOrDigit(c)) continue;
+
+                    var compact = Compact(c.ToString());
+
+                    foreach (var letter in compact)
+                    {
+                        parts.Add(new List<string> { letter.ToString() });
+                    }
+
                     continue;
                 }
 
