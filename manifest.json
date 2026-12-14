@@ -9,6 +9,15 @@
     "imageUrl": "https://raw.githubusercontent.com/Shiyi9720/StrmAssistant-Enhanced/main/StrmAssistant/Properties/thumb.png",
     "versions": [
       {
+        "version": "1.1.7",
+        "changelog": "本版从 `main` 重新发布，整合此前误只在 `port/emby-4.10-stable` 分支构建、未随 1.1.6 进入 `main` 的三块功能，并保留 `main` 上的中文搜索修复。上一版 **1.1.6 因缺失下列三块功能已撤回**（Release 保留为草稿，不再作为「最新版」）。\n\n**中文搜索修复（沿用 1.1.6）**\n- 网页脚本同时接管 `getItems()` 与 `getSearchResults()`：Emby 4.10 首页导航抽屉与搜索页分类区走 `getItems()`，此前只挂 `getSearchResults()`，导致这些搜索框的拼音/首字母一直无效\n- 混合中英标题的拼音与首字母键统一为小写紧凑投影，修复 `Spider-Man 蜘蛛侠传` 无法用 `spidermanzzxz` / `zzxz` 命中\n- 文件夹内搜索、Person 选择器、非递归与 `IsNewOrPremiere` 查询继续使用 Emby 原生搜索；插件端点不可用/未就绪/超时时自动回退原生搜索，不阻塞搜索框\n- 索引格式升至 `Version=7`，升级后首次启动自动重建一次\n\n**SkipDB.tv 片头片尾第三数据源（1.1.4 引入，默认关闭）**\n- 在 IntroDb 双源（introdb.app → theintrodb.org）之后新增 SkipDB.tv，默认源顺序 introdb.app → theintrodb.org → SkipDB\n- 独立选项组 `SkipDbOptions`：启用开关、可选 API Key、时长智能平移、out-of-range 丢弃、置信度阈值、缓存天数\n- 修复请求 URL 缺少 `/api` 前缀导致的 404 误判，以及响应段信息嵌套在 `segments` 对象下导致的解析为空\n\n**探索频道已播放/未播放映射（1.1.5 引入）**\n- 探索频道（豆瓣合集）浏览时，按条目是否已在库写入已播放状态：在库条目映射为已播放、缺失条目为未播放，可用 Emby 的「已播放/未播放」筛选区分「已在库 / 缺失」\n- 随探索频道使用生效（无独立开关），按（用户, 条目）去重只写一次，写入失败下次浏览重试\n\n**fail-closed 鉴权加固**\n- 新增共享鉴权辅助与基类（`AdminOnlyGate` / `RequestAuthorization`）：取身份失败一律 fail-closed\n- 仪表盘读取与取消、任务列表、重建搜索索引、删除版本、拆分多版本、收藏等接口改为仅管理员可用，且门控先于任何副作用执行\n- 收藏以当前请求身份为准，不信任请求体里的用户 ID；删除/拆分等在拒绝时不泄露功能开关状态",
+        "targetAbi": "4.10.3.0",
+        "sourceUrl": "https://github.com/Shiyi9720/StrmAssistant-Enhanced/releases/download/v1.1.7/StrmAssistant-1.1.7.zip",
+        "checksum": "4AFD3025D9EA706C2E4EECB3415D6C90",
+        "timestamp": "2026-12-14T06:12:28Z",
+        "dependencies": []
+      },
+      {
         "version": "1.1.6",
         "changelog": "修复 Emby 4.10 首页搜索框拼音与首字母搜索无效的问题。\n\n**修复：首页与搜索页的拼音/首字母搜索**\n\n- 网页脚本同时接管 `getItems()` 与 `getSearchResults()`。Emby 4.10 的首页导航抽屉搜索和搜索页分类区走 `getItems()`，此前脚本只在 `getSearchResults()` 不存在时才挂载 `getItems()`，因此这些搜索框的拼音与首字母一直无效\n- 混合中英标题的拼音与首字母键统一使用小写紧凑投影，修复 `Spider-Man 蜘蛛侠传` 无法用 `spidermanzzxz` / `zzxz` 命中的问题\n- 文件夹内搜索、Person 选择器、非递归与 `IsNewOrPremiere` 查询继续使用 Emby 原生搜索；插件端点不可用、未就绪或超时时自动回退原生搜索，不阻塞搜索框\n- 索引格式升至 `Version=7`，升级后首次启动自动重建一次\n\n**验证**\n\n- 自动化验证工程全量用例通过\n- 已在 Emby 4.10.3 测试容器完成端到端验证：导航抽屉 `frxxz` / `frxxc` / `fanrenxiuxianzhuan` / 凡人修仙传 / `tsxk` 均命中对应条目；文件夹内搜索、Person 选择器与索引重建期间的原生回退行为不变",
         "targetAbi": "4.10.3.0",
