@@ -18,6 +18,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "ItemIdNormalizer", ItemIdNormalizerTests.Run);
             RunGroup(runner, "ResumePositionMath", ResumePositionMathTests.Run);
             RunGroup(runner, "SourceBackoff", SourceBackoffTests.Run);
+            RunGroup(runner, "SkipDbParser", SkipDbParserTests.Run);
             RunGroup(runner, "DvP7Api", DvP7Tests.Run);
             RunGroup(runner, "SourceBackoffHttp", SourceBackoffHttpTests.Run);
             RunGroup(runner, "DvP7DetectAsync", DvP7DetectTests.Run);
@@ -54,6 +55,13 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "PluginVersionText", PluginVersionTextTests.Run);
             RunGroup(runner, "ModAvailability", ModAvailabilityTests.Run);
             RunGroup(runner, "J16ProxyContentType", J16ProxyContentTypeTests.Run);
+            RunGroup(runner, "QueueDispatch", QueueDispatchTests.Run);
+            RunGroup(runner, "WorkerStopSignal", WorkerStopSignalTests.Run);
+            RunGroup(runner, "CustomFfprobeIntegrity", CustomFfprobeIntegrityTests.Run);
+            RunGroup(runner, "EmbyWebAsset", EmbyWebAssetTests.Run);
+            RunGroup(runner, "RequestAuthorization", RequestAuthorizationTests.Run);
+            RunGroup(runner, "AdminOnlyGate", AdminOnlyGateTests.Run);
+            RunGroup(runner, "ServiceGuardContract", ServiceGuardContractTests.Run);
 
             return runner.Finish();
         }

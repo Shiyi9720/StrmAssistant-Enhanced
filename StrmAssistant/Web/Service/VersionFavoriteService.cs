@@ -19,7 +19,7 @@ namespace StrmAssistant.Web.Service
     /// server side favorite queries keep working. The returned DTO always carries the per-item
     /// value, which is what the web client displays.
     /// </summary>
-    public class VersionFavoriteService : BaseApiService
+    public class VersionFavoriteService : AuthorizedApiService
     {
         private readonly ILibraryManager _libraryManager;
         private readonly IUserDataManager _userDataManager;
@@ -43,9 +43,8 @@ namespace StrmAssistant.Web.Service
         public object Get(GetVersionFavorites request)
         {
             var response = new VersionFavoriteResponse();
-            var user = GetUserForRequest(null);
 
-            if (user is null) return response;
+            if (!TryResolveCurrentUser("GetVersionFavorites", out var user)) return response;
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -72,10 +71,31 @@ namespace StrmAssistant.Web.Service
 
         private object MarkFavorite(string userId, string itemId, bool isFavorite)
         {
-            var user = GetUserForRequest(userId);
+            // The identity of the current request decides whose favorite is written. The user id
+            // in the route is only checked, never used to select a different account: an
+            // administrator could otherwise mark a favorite for somebody else.
+            if (!TryResolveCurrentUser("MarkFavorite", out var user))
+            {
+                return new UserItemDataDto();
+            }
+
+            var scope = RequestAuthorization.ResolveUserScope(true, user.Id.ToString("N"), userId);
+
+            if (scope == RequestAuthorization.UserScope.NoIdentity)
+            {
+                Logger?.Warn("VersionFavorite - no identity, the request is refused");
+                return new UserItemDataDto();
+            }
+
+            if (scope == RequestAuthorization.UserScope.ForeignUserIgnored)
+            {
+                Logger?.Warn("VersionFavorite - the requested user id does not belong to the " +
+                            "current request, it is ignored");
+            }
+
             var item = string.IsNullOrEmpty(itemId) ? null : ItemIdResolver.TryGet(_libraryManager, itemId, "MarkFavorite");
 
-            if (user is null || item is null) return new UserItemDataDto();
+            if (item is null) return new UserItemDataDto();
 
             var userData = _userDataManager.GetUserData(user, item);
             var separate = VersionFavoriteApi.IsEnabled && item is Movie &&

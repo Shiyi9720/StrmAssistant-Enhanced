@@ -91,6 +91,10 @@ This project is a derivative and enhanced build of **Emby Strm Assistant** (神�
 - Emby 4.10 enhanced build maintained by [Shiyi9720](https://github.com/Shiyi9720); repository [Shiyi9720/StrmAssistant-Enhanced](https://github.com/Shiyi9720/StrmAssistant-Enhanced)
 - Third-party dependencies: see [NOTICE.md](NOTICE.md)
 
+### Acknowledgements
+
+Thanks to [sjtuross's StrmAssistant](https://github.com/sjtuross/StrmAssistant): this project's UI and feature design originate from the original author.
+
 ## 中文
 
 [中文说明](README.md)

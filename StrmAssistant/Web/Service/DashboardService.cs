@@ -19,8 +19,12 @@ namespace StrmAssistant.Web.Service
     ///
     /// The whole panel is opt-in (ExperienceEnhanceOptions.EnableDashboardPanel, default off) so
     /// an upgrade does not change the existing dashboard page.
+    ///
+    /// The panel shows server wide counters (memory, running tasks, active sessions, queue
+    /// lengths), so both the read and the cancel endpoint are administrator only. A request
+    /// whose identity cannot be resolved is refused as well.
     /// </summary>
-    public class DashboardService : BaseApiService
+    public class DashboardService : AuthorizedApiService
     {
         private readonly ISessionManager _sessionManager;
         private readonly ITaskManager _taskManager;
@@ -33,6 +37,17 @@ namespace StrmAssistant.Web.Service
 
         public object Get(GetDashboard request)
         {
+            var decision = RequireAdministrator("Dashboard", out _);
+
+            if (decision != RequestAuthorization.AccessDecision.Allowed)
+            {
+                return new DashboardResponse
+                {
+                    Enabled = false,
+                    Message = Refuse("Dashboard", decision)
+                };
+            }
+
             var response = new DashboardResponse
             {
                 GeneratedAtUtc = DateTime.UtcNow,
@@ -53,11 +68,11 @@ namespace StrmAssistant.Web.Service
 
         public object Post(CancelDashboardTask request)
         {
-            var user = GetUserForRequest(null);
+            var decision = RequireAdministrator("DashboardCancel", out _);
 
-            if (user != null && !user.Policy.IsAdministrator)
+            if (decision != RequestAuthorization.AccessDecision.Allowed)
             {
-                return new CancelDashboardTaskResponse { Message = "无权限。" };
+                return new CancelDashboardTaskResponse { Message = Refuse("DashboardCancel", decision) };
             }
 
             if (Plugin.Instance?.GetPluginOptions()?.ExperienceEnhanceOptions?.EnableDashboardPanel != true)

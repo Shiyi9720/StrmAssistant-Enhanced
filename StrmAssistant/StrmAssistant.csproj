@@ -24,13 +24,11 @@
     <!-- NuGet SDK 包版本串无法被 NuGet 解析为合法 SemVer，故不再回退；请把服务端 DLL 放进 lib/emby。 -->
   </ItemGroup>
   <ItemGroup>
-    <None Remove="Web\Resources\shortcuts.js" />
     <None Remove="Web\Resources\strmassistant.js" />
     <None Remove="Web\Resources\introsettings.html" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Properties\thumb.png" />
-    <EmbeddedResource Include="Web\Resources\shortcuts.js" />
     <EmbeddedResource Include="Web\Resources\strmassistant.js" />
     <EmbeddedResource Include="Web\Resources\introsettings.html" />
   </ItemGroup>
@@ -48,7 +46,6 @@
       exactly the duplicate-type problem. All dependency DLLs are deployed next to the plugin.
     -->
     <PackageReference Include="HarmonyX" Version="2.16.1" />
-    <PackageReference Include="System.Runtime.Loader" Version="4.3.0" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

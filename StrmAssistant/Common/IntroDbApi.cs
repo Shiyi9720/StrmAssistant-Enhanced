@@ -20,16 +20,17 @@ using System.Threading.Tasks;
 namespace StrmAssistant.Common
 {
     /// <summary>
-    /// Looks up already known intro/outro timestamps on the public IntroDb services. Both
-    /// services index segments by IMDb id only, so an episode can be matched when its series
-    /// carries an IMDb id; TMDB and TVDB ids are only used as a local fallback to find another
-    /// copy of the same item that does have an IMDb id.
+    /// Looks up already known intro/outro timestamps on the public IntroDb services. All of them
+    /// index segments by IMDb id only, so an episode can be matched when its series carries an
+    /// IMDb id; TMDB and TVDB ids are only used as a local fallback to find another copy of the
+    /// same item that does have an IMDb id.
     ///
     /// introdb.app is asked first. When it has no usable data (not found, empty segments or a
-    /// transport failure), theintrodb.org is asked as a second source. Results from both are
-    /// merged per segment type with the first source taking precedence, so a title that only
-    /// carries one of intro/credits on either service still gets what is available, and a
-    /// segment reported by both is only used once.
+    /// transport failure), theintrodb.org is asked as a second source. When both have no usable
+    /// data and SkipDb is enabled, SkipDB.tv is asked as a third source. Results are merged per
+    /// segment type with the earlier source taking precedence, so a title that only carries one
+    /// of intro/credits on one service still gets what is available, and a segment reported by
+    /// several services is only used once.
     ///
     /// Results are cached on disk and feed the very same chapter marker store that the
     /// fingerprint based detection writes to, which means the caller can simply ask for markers
@@ -42,6 +43,7 @@ namespace StrmAssistant.Common
         private const string SecondaryApiBase = "https://api.theintrodb.org/v4";
         private const string StoreFileName = "StrmAssistant.IntroDb.json";
         private const string MarkerSuffix = ChapterApi.MarkerSuffix;
+        private const string SkipDbCacheKeySuffix = "|skipdb";
 
         private static readonly TimeSpan RequestInterval = TimeSpan.FromMilliseconds(500);
         private static readonly TimeSpan PersistInterval = TimeSpan.FromSeconds(30);
@@ -56,7 +58,8 @@ namespace StrmAssistant.Common
         private enum SegmentSource
         {
             Primary,
-            Secondary
+            Secondary,
+            SkipDb
         }
 
         private readonly ILogger _logger;
@@ -98,11 +101,19 @@ namespace StrmAssistant.Common
             try
             {
                 var options = GetOptions();
+                var skipDbOptions = GetSkipDbOptions();
 
-                if (!options.EnableIntroDb || season is null || episodes is null) return;
+                if ((!options.EnableIntroDb && !skipDbOptions.EnableSkipDb) ||
+                    season is null || episodes is null) return;
 
                 var imdbId = ResolveImdbId(season.Series);
                 if (imdbId is null) return;
+
+                // The final marker gate uses the threshold of whichever source family is
+                // authoritative: IntroDb when it is enabled, otherwise SkipDb.
+                var minimumConfidencePercent = options.EnableIntroDb
+                    ? options.MinimumConfidencePercent
+                    : skipDbOptions.SkipDbConfidenceThreshold;
 
                 var applied = 0;
 
@@ -114,13 +125,17 @@ namespace StrmAssistant.Common
                     // IntroDb only accepts season numbers starting at 1, specials have no data.
                     if (episode.ParentIndexNumber < 1 || episode.IndexNumber < 1) continue;
 
-                    var entry = await GetOrFetchAsync(GetEpisodeCacheKey(imdbId, episode.ParentIndexNumber.Value,
-                            episode.IndexNumber.Value), imdbId, episode.ParentIndexNumber, episode.IndexNumber,
-                        false, cancellationToken).ConfigureAwait(false);
+                    var entry = await GetOrFetchAsync(
+                            GetEpisodeCacheKey(imdbId, episode.ParentIndexNumber.Value, episode.IndexNumber.Value,
+                                skipDbOptions.EnableSkipDb),
+                            imdbId, episode.ParentIndexNumber, episode.IndexNumber, false,
+                            GetDurationSeconds(episode), options.EnableIntroDb, skipDbOptions.EnableSkipDb,
+                            cancellationToken)
+                        .ConfigureAwait(false);
 
                     if (entry is null || !entry.Found) continue;
 
-                    if (ApplyMarkers(episode, entry, options)) applied++;
+                    if (ApplyMarkers(episode, entry, options, minimumConfidencePercent)) applied++;
                 }
 
                 if (applied > 0)
@@ -150,18 +165,29 @@ namespace StrmAssistant.Common
             try
             {
                 var options = GetOptions();
+                var skipDbOptions = GetSkipDbOptions();
 
-                if (!options.EnableIntroDb || episode?.IndexNumber is null ||
+                if ((!options.EnableIntroDb && !skipDbOptions.EnableSkipDb) ||
+                    episode?.IndexNumber is null ||
                     episode.ParentIndexNumber is null || episode.ParentIndexNumber < 1) return false;
 
                 var imdbId = ResolveImdbId(episode.Series);
                 if (imdbId is null) return false;
 
-                var entry = await GetOrFetchAsync(GetEpisodeCacheKey(imdbId, episode.ParentIndexNumber.Value,
-                        episode.IndexNumber.Value), imdbId, episode.ParentIndexNumber, episode.IndexNumber,
-                    false, cancellationToken).ConfigureAwait(false);
+                var entry = await GetOrFetchAsync(
+                        GetEpisodeCacheKey(imdbId, episode.ParentIndexNumber.Value, episode.IndexNumber.Value,
+                            skipDbOptions.EnableSkipDb),
+                        imdbId, episode.ParentIndexNumber, episode.IndexNumber, false,
+                        GetDurationSeconds(episode), options.EnableIntroDb, skipDbOptions.EnableSkipDb,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
-                var applied = entry != null && entry.Found && ApplyMarkers(episode, entry, options);
+                var minimumConfidencePercent = options.EnableIntroDb
+                    ? options.MinimumConfidencePercent
+                    : skipDbOptions.SkipDbConfidenceThreshold;
+
+                var applied = entry != null && entry.Found &&
+                              ApplyMarkers(episode, entry, options, minimumConfidencePercent);
 
                 PersistIfNeeded();
 
@@ -189,8 +215,10 @@ namespace StrmAssistant.Common
             try
             {
                 var options = GetOptions();
+                var skipDbOptions = GetSkipDbOptions();
 
-                if (!options.EnableMovieIntroDb || movie is null || movie.InternalId == 0) return false;
+                if ((!options.EnableMovieIntroDb && !skipDbOptions.EnableSkipDb) ||
+                    movie is null || movie.InternalId == 0) return false;
 
                 var imdbId = ResolveImdbId(movie);
                 if (imdbId is null)
@@ -199,8 +227,10 @@ namespace StrmAssistant.Common
                     return false;
                 }
 
-                var entry = await GetOrFetchAsync(GetMovieCacheKey(imdbId), imdbId, null, null, true,
-                    cancellationToken).ConfigureAwait(false);
+                var entry = await GetOrFetchAsync(GetMovieCacheKey(imdbId, skipDbOptions.EnableSkipDb),
+                        imdbId, null, null, true, GetDurationSeconds(movie), options.EnableMovieIntroDb,
+                        skipDbOptions.EnableSkipDb, cancellationToken)
+                    .ConfigureAwait(false);
 
                 PersistIfNeeded();
 
@@ -210,7 +240,11 @@ namespace StrmAssistant.Common
                     return false;
                 }
 
-                if (!PassesConfidence(entry.OutroConfidence, options))
+                var minimumConfidencePercent = options.EnableMovieIntroDb
+                    ? options.MinimumConfidencePercent
+                    : skipDbOptions.SkipDbConfidenceThreshold;
+
+                if (!PassesThreshold(entry.OutroConfidence, minimumConfidencePercent))
                 {
                     _logger?.Debug("IntroDb - Movie credits below confidence threshold: " + imdbId + " - " +
                                    movie.Name);
@@ -280,14 +314,42 @@ namespace StrmAssistant.Common
             return Plugin.Instance?.GetPluginOptions()?.IntroSkipOptions?.IntroDbOptions ?? new IntroDbOptions();
         }
 
-        private static string GetEpisodeCacheKey(string imdbId, int season, int episode)
+        private static SkipDbOptions GetSkipDbOptions()
         {
-            return "tv|" + imdbId + "|" + season + "|" + episode;
+            return Plugin.Instance?.GetPluginOptions()?.IntroSkipOptions?.SkipDbOptions ?? new SkipDbOptions();
         }
 
-        private static string GetMovieCacheKey(string imdbId)
+        // The SkipDb suffix keeps its results apart from the IntroDb-only cache keys. A cache
+        // entry written before SkipDb was enabled therefore does not hide the new source, and
+        // turning SkipDb back off falls back to the existing IntroDb entries.
+        private static string GetEpisodeCacheKey(string imdbId, int season, int episode, bool includeSkipDb)
         {
-            return "movie|" + imdbId;
+            return "tv|" + imdbId + "|" + season + "|" + episode + (includeSkipDb ? SkipDbCacheKeySuffix : "");
+        }
+
+        private static string GetMovieCacheKey(string imdbId, bool includeSkipDb)
+        {
+            return "movie|" + imdbId + (includeSkipDb ? SkipDbCacheKeySuffix : "");
+        }
+
+        // Entries fetched with SkipDb enabled carry the suffix and age out on the SkipDb cache
+        // window; IntroDb-only entries keep the existing IntroDb cache window.
+        private static int GetCacheExpiryDays(string cacheKey)
+        {
+            return cacheKey != null && cacheKey.EndsWith(SkipDbCacheKeySuffix, StringComparison.Ordinal)
+                ? GetSkipDbOptions().SkipDbCacheDays
+                : GetOptions().CacheExpiryDays;
+        }
+
+        private static long? GetDurationSeconds(BaseItem item)
+        {
+            var ticks = item?.RunTimeTicks;
+
+            if (!ticks.HasValue || ticks.Value <= 0) return null;
+
+            var seconds = ticks.Value / TimeSpan.TicksPerSecond;
+
+            return seconds > 0 ? seconds : (long?) null;
         }
 
         /// <summary>
@@ -351,12 +413,14 @@ namespace StrmAssistant.Common
         }
 
         private async Task<IntroDbCacheEntry> GetOrFetchAsync(string cacheKey, string imdbId, int? season,
-            int? episode, bool isMovie, CancellationToken cancellationToken)
+            int? episode, bool isMovie, long? durationSeconds, bool useIntroDbSources, bool useSkipDbSources,
+            CancellationToken cancellationToken)
         {
             var cached = TryGetCached(cacheKey);
             if (cached != null) return cached;
 
-            var entry = await RequestSegmentsAsync(imdbId, season, episode, isMovie, cancellationToken)
+            var entry = await RequestSegmentsAsync(imdbId, season, episode, isMovie, durationSeconds,
+                    useIntroDbSources, useSkipDbSources, cancellationToken)
                 .ConfigureAwait(false);
 
             if (entry is null) return null;
@@ -374,7 +438,7 @@ namespace StrmAssistant.Common
 
         private IntroDbCacheEntry TryGetCached(string cacheKey)
         {
-            var expiry = TimeSpan.FromDays(GetOptions().CacheExpiryDays);
+            var expiry = TimeSpan.FromDays(GetCacheExpiryDays(cacheKey));
 
             lock (_sync)
             {
@@ -390,24 +454,53 @@ namespace StrmAssistant.Common
         }
 
         private async Task<IntroDbCacheEntry> RequestSegmentsAsync(string imdbId, int? season, int? episode,
-            bool isMovie, CancellationToken cancellationToken)
+            bool isMovie, long? durationSeconds, bool useIntroDbSources, bool useSkipDbSources,
+            CancellationToken cancellationToken)
         {
-            var primary = await RequestSourceAsync(SegmentSource.Primary, imdbId, season, episode, isMovie,
-                cancellationToken).ConfigureAwait(false);
+            IntroDbCacheEntry primary = null;
+            IntroDbCacheEntry secondary = null;
 
-            if (primary != null && primary.HasAnySegment()) return primary;
-
-            var secondary = await RequestSourceAsync(SegmentSource.Secondary, imdbId, season, episode, isMovie,
-                cancellationToken).ConfigureAwait(false);
-
-            if (secondary != null && secondary.HasAnySegment())
+            if (useIntroDbSources)
             {
-                return primary is null ? secondary : MergeEntries(primary, secondary);
+                primary = await RequestSourceAsync(SegmentSource.Primary, imdbId, season, episode, isMovie,
+                    durationSeconds, cancellationToken).ConfigureAwait(false);
+
+                if (primary != null && primary.HasAnySegment()) return primary;
+
+                secondary = await RequestSourceAsync(SegmentSource.Secondary, imdbId, season, episode, isMovie,
+                    durationSeconds, cancellationToken).ConfigureAwait(false);
+
+                if (secondary != null && secondary.HasAnySegment())
+                {
+                    return primary is null ? secondary : MergeEntries(primary, secondary);
+                }
+            }
+
+            if (useSkipDbSources)
+            {
+                var skipDb = await RequestSourceAsync(SegmentSource.SkipDb, imdbId, season, episode, isMovie,
+                    durationSeconds, cancellationToken).ConfigureAwait(false);
+
+                if (skipDb != null && skipDb.HasAnySegment())
+                {
+                    return MergeByPrecedence(primary, secondary, skipDb);
+                }
+
+                // SkipDb did not answer at all (transport failure or an open circuit). Do not
+                // write a negative cache entry: that would hide SkipDb until the cache expires
+                // even though the other sources had no data either. The next scan retries. Nothing
+                // is cached, so the existing IntroDb behavior is unchanged.
+                if (skipDb is null) return null;
+
+                // SkipDb definitively answered "not found". With SkipDb as the only enabled
+                // source that negative result is the one to cache; when IntroDb was queried too,
+                // keep the primary-negative rule below.
+                if (!useIntroDbSources) return skipDb;
             }
 
             // Cache a negative result only when the primary actually answered "not found". A
             // primary that failed (timeout, 5xx, circuit open) must be retried on the next scan,
-            // even when the secondary had nothing either.
+            // even when the other sources had nothing either.
             return primary;
         }
 
@@ -452,8 +545,44 @@ namespace StrmAssistant.Common
             return entry;
         }
 
+        /// <summary>
+        /// Merges any number of sources per segment type, with the earlier argument taking
+        /// precedence. Used for the three source chain; entries that failed to answer are null and
+        /// simply contribute nothing.
+        /// </summary>
+        private static IntroDbCacheEntry MergeByPrecedence(params IntroDbCacheEntry[] sources)
+        {
+            var entry = new IntroDbCacheEntry { Found = true };
+
+            var intro = FirstWithSegment(sources, source => source.HasIntro());
+            if (intro != null) CopyIntroFields(entry, intro);
+
+            var outro = FirstWithSegment(sources, source => source.HasOutro());
+            if (outro != null)
+            {
+                entry.OutroStartMs = outro.OutroStartMs;
+                entry.OutroEndMs = outro.OutroEndMs;
+                entry.OutroEndOpen = outro.OutroEndOpen;
+                entry.OutroConfidence = outro.OutroConfidence;
+                entry.OutroSubmissionCount = outro.OutroSubmissionCount;
+            }
+
+            return entry;
+        }
+
+        private static IntroDbCacheEntry FirstWithSegment(IntroDbCacheEntry[] sources,
+            Func<IntroDbCacheEntry, bool> hasSegment)
+        {
+            foreach (var source in sources)
+            {
+                if (source != null && hasSegment(source)) return source;
+            }
+
+            return null;
+        }
+
         private async Task<IntroDbCacheEntry> RequestSourceAsync(SegmentSource source, string imdbId, int? season,
-            int? episode, bool isMovie, CancellationToken cancellationToken)
+            int? episode, bool isMovie, long? durationSeconds, CancellationToken cancellationToken)
         {
             if (DateTime.UtcNow < GetUnavailableUntil(source)) return null;
 
@@ -471,7 +600,7 @@ namespace StrmAssistant.Common
 
                 var options = new HttpRequestOptions
                 {
-                    Url = BuildUrl(source, imdbId, season, episode, isMovie),
+                    Url = BuildUrl(source, imdbId, season, episode, isMovie, durationSeconds),
                     CancellationToken = cancellationToken,
                     AcceptHeader = "application/json",
                     UserAgent = "StrmAssistant",
@@ -482,6 +611,23 @@ namespace StrmAssistant.Common
                     LogResponse = false,
                     LogErrors = false
                 };
+
+                // Reading SkipDb is public; the key is only attached when the user supplied one
+                // (the same header SkipDb uses for authenticated writes).
+                if (source == SegmentSource.SkipDb)
+                {
+                    var apiKey = GetSkipDbOptions().SkipDbApiKey;
+
+                    if (!string.IsNullOrWhiteSpace(apiKey))
+                    {
+                        var headers = options.RequestHeaders;
+
+                        if (headers != null)
+                        {
+                            headers["X-API-Key"] = apiKey.Trim();
+                        }
+                    }
+                }
 
                 using var response = await _httpClient.SendAsync(options, "GET").ConfigureAwait(false);
 
@@ -508,7 +654,9 @@ namespace StrmAssistant.Common
 
                 var entry = source == SegmentSource.Primary
                     ? ParsePrimary(_jsonSerializer.DeserializeFromStream<IntroDbSegments>(contentStream))
-                    : ParseSecondary(_jsonSerializer.DeserializeFromStream<TheIntroDbMedia>(contentStream));
+                    : source == SegmentSource.Secondary
+                        ? ParseSecondary(_jsonSerializer.DeserializeFromStream<TheIntroDbMedia>(contentStream))
+                        : ParseSkipDb(_jsonSerializer.DeserializeFromStream<SkipDbSegments>(contentStream));
 
                 SourceBackoff.ReportSuccess(BackoffKey(source));
 
@@ -538,7 +686,8 @@ namespace StrmAssistant.Common
             }
         }
 
-        private static string BuildUrl(SegmentSource source, string imdbId, int? season, int? episode, bool isMovie)
+        private static string BuildUrl(SegmentSource source, string imdbId, int? season, int? episode, bool isMovie,
+            long? durationSeconds)
         {
             var query = "imdb_id=" + Uri.EscapeDataString(imdbId);
 
@@ -549,6 +698,15 @@ namespace StrmAssistant.Common
                 if (isMovie) query += "&is_movie=true";
 
                 return ApiBase + "/segments?" + query;
+            }
+
+            if (source == SegmentSource.SkipDb)
+            {
+                // Duration lets SkipDB shift timestamps between stream versions (smart match).
+                // Leaving it out falls back to agnostic matching.
+                var skipDbDuration = GetSkipDbOptions().SkipDbDurationMatching ? durationSeconds : null;
+
+                return SkipDbEndpoints.BuildSegmentsUrl(imdbId, season, episode, isMovie, skipDbDuration);
             }
 
             // theintrodb.org serves movies and episodes from /media; a movie has no season or
@@ -627,6 +785,39 @@ namespace StrmAssistant.Common
                 entry.OutroConfidence = credits.confidence ?? 0;
                 entry.OutroSubmissionCount = credits.submission_count ?? 0;
             }
+
+            return entry;
+        }
+
+        private static IntroDbCacheEntry ParseSkipDb(SkipDbSegments segments)
+        {
+            if (segments is null) return new IntroDbCacheEntry { Found = false };
+
+            var options = GetSkipDbOptions();
+            var parsed = SkipDbParser.Parse(segments, options.SkipDbRejectOutOfRange);
+            var threshold = Math.Max(0, Math.Min(100, options.SkipDbConfidenceThreshold));
+
+            // SkipDb has its own confidence threshold so it can be tuned independently of
+            // IntroDb. Segments below it are dropped here; a zero confidence means the field was
+            // not provided and is kept (matching PassesThreshold).
+            var entry = new IntroDbCacheEntry();
+
+            if (parsed.HasIntro() && PassesThreshold(parsed.IntroConfidence, threshold))
+            {
+                entry.IntroStartMs = parsed.IntroStartMs;
+                entry.IntroEndMs = parsed.IntroEndMs;
+                entry.IntroConfidence = parsed.IntroConfidence;
+            }
+
+            if (parsed.HasOutro() && PassesThreshold(parsed.OutroConfidence, threshold))
+            {
+                entry.OutroStartMs = parsed.OutroStartMs;
+                entry.OutroEndMs = parsed.OutroEndMs;
+                entry.OutroEndOpen = parsed.OutroEndOpen;
+                entry.OutroConfidence = parsed.OutroConfidence;
+            }
+
+            entry.Found = entry.HasAnySegment();
 
             return entry;
         }
@@ -713,7 +904,8 @@ namespace StrmAssistant.Common
             return left.StartPositionTicks.CompareTo(right.StartPositionTicks);
         }
 
-        private bool ApplyMarkers(BaseItem item, IntroDbCacheEntry entry, IntroDbOptions options)
+        private bool ApplyMarkers(BaseItem item, IntroDbCacheEntry entry, IntroDbOptions options,
+            int minimumConfidencePercent)
         {
             var introSkipOptions = Plugin.Instance.GetPluginOptions().IntroSkipOptions;
             var changed = false;
@@ -724,7 +916,8 @@ namespace StrmAssistant.Common
             {
                 var chapters = _itemRepository.GetChapters(item);
 
-                if (options.WriteIntroMarkers && IsIntroAcceptable(item, introSkipOptions, entry, options) &&
+                if (options.WriteIntroMarkers &&
+                    IsIntroAcceptable(item, introSkipOptions, entry, minimumConfidencePercent) &&
                     IntroMarkerHelper.TryNormalizeRange(item, introSkipOptions, ToTicks(entry.IntroStartMs),
                         ToTicks(entry.IntroEndMs), out var introStartTicks, out var introEndTicks))
                 {
@@ -739,7 +932,8 @@ namespace StrmAssistant.Common
                     }
                 }
 
-                if (options.WriteCreditsMarkers && IsCreditsAcceptable(item, introSkipOptions, entry, options))
+                if (options.WriteCreditsMarkers &&
+                    IsCreditsAcceptable(item, introSkipOptions, entry, minimumConfidencePercent))
                 {
                     var canWrite = chapters
                         .Where(c => c.MarkerType == MarkerType.CreditsStart)
@@ -768,10 +962,10 @@ namespace StrmAssistant.Common
         }
 
         private static bool IsIntroAcceptable(BaseItem item, IntroSkipOptions introSkipOptions,
-            IntroDbCacheEntry entry, IntroDbOptions options)
+            IntroDbCacheEntry entry, int minimumConfidencePercent)
         {
             if (!entry.HasIntro()) return false;
-            if (!PassesConfidence(entry.IntroConfidence, options)) return false;
+            if (!PassesThreshold(entry.IntroConfidence, minimumConfidencePercent)) return false;
 
             var start = ToTicks(entry.IntroStartMs);
             var end = ToTicks(entry.IntroEndMs);
@@ -791,10 +985,10 @@ namespace StrmAssistant.Common
         }
 
         private static bool IsCreditsAcceptable(BaseItem item, IntroSkipOptions introSkipOptions,
-            IntroDbCacheEntry entry, IntroDbOptions options)
+            IntroDbCacheEntry entry, int minimumConfidencePercent)
         {
             if (!entry.HasOutro()) return false;
-            if (!PassesConfidence(entry.OutroConfidence, options)) return false;
+            if (!PassesThreshold(entry.OutroConfidence, minimumConfidencePercent)) return false;
 
             var start = ToTicks(entry.OutroStartMs);
             var end = ToTicks(entry.OutroEndMs);
@@ -813,15 +1007,15 @@ namespace StrmAssistant.Common
             return item.RunTimeTicks is null || start < item.RunTimeTicks.Value - TimeSpan.FromSeconds(5).Ticks;
         }
 
-        private static bool PassesConfidence(double confidence, IntroDbOptions options)
+        /// <summary>
+        /// The shared confidence gate. A zero confidence means the field was not provided, so it is
+        /// accepted rather than throwing away otherwise valid data.
+        /// </summary>
+        private static bool PassesThreshold(double confidence, int minimumConfidencePercent)
         {
-            // A zero confidence means the field was not provided; accept it rather than throwing
-            // away otherwise valid data.
             if (double.IsNaN(confidence) || confidence <= 0) return true;
 
-            var minimum = Math.Max(0, Math.Min(100, options.MinimumConfidencePercent));
-
-            return confidence * 100 >= minimum;
+            return confidence * 100 >= minimumConfidencePercent;
         }
 
         private static bool IsMarkerAddedByIntroSkip(ChapterInfo chapter)
@@ -901,14 +1095,14 @@ namespace StrmAssistant.Common
         /// </summary>
         private void PruneExpiredLocked()
         {
-            var expiry = TimeSpan.FromDays(GetOptions().CacheExpiryDays);
             var now = DateTime.UtcNow;
             var expired = new List<string>();
 
             foreach (var pair in _cache)
             {
                 if (pair.Value is null) continue;
-                if (now - pair.Value.FetchedAtUtc > expiry) expired.Add(pair.Key);
+                if (now - pair.Value.FetchedAtUtc > TimeSpan.FromDays(GetCacheExpiryDays(pair.Key)))
+                    expired.Add(pair.Key);
             }
 
             for (var i = 0; i < expired.Count; i++)
@@ -926,8 +1120,6 @@ namespace StrmAssistant.Common
                 var store = _jsonSerializer.DeserializeFromFile<IntroDbCacheStore>(_storePath);
                 if (store is null) return;
 
-                var expiry = TimeSpan.FromDays(GetOptions().CacheExpiryDays);
-
                 lock (_sync)
                 {
                     if (store.Entries != null)
@@ -935,7 +1127,8 @@ namespace StrmAssistant.Common
                         foreach (var pair in store.Entries)
                         {
                             if (pair.Value is null) continue;
-                            if (DateTime.UtcNow - pair.Value.FetchedAtUtc > expiry) continue;
+                            if (DateTime.UtcNow - pair.Value.FetchedAtUtc >
+                                TimeSpan.FromDays(GetCacheExpiryDays(pair.Key))) continue;
 
                             _cache[pair.Key] = pair.Value;
                         }

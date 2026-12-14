@@ -143,6 +143,10 @@
 - Emby 4.10 衍生增强版维护：[Shiyi9720](https://github.com/Shiyi9720)，仓库 [Shiyi9720/StrmAssistant-Enhanced](https://github.com/Shiyi9720/StrmAssistant-Enhanced)
 - 第三方依赖及其许可见 [NOTICE.md](NOTICE.md)
 
+### 致谢
+
+感谢 [sjtuross 的神医助手](https://github.com/sjtuross/StrmAssistant)：本项目的界面与功能设计源自原作者，在此致谢。
+
 ## English
 
 [English README](README.en.md)

@@ -7,6 +7,7 @@ using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.MediaInfo;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -14,6 +15,7 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -27,7 +29,9 @@ namespace StrmAssistant.Common
     ///  1. the path configured in the plugin settings,
     ///  2. the plugin data folder (bin/ffprobe),
     ///  3. Emby's config/bin folder,
-    ///  4. a first-use download into the plugin data folder for the current platform.
+    ///  4. a first-use download into the plugin data folder for the current platform. The archive
+    ///     is pinned to an immutable commit of the public release repository and verified against
+    ///     a compiled-in SHA256 before it is unpacked; a mismatch fails the download.
     /// No candidate means the caller silently falls back to the regular probe path.
     /// </summary>
     internal static class CustomFfprobeApi
@@ -35,10 +39,32 @@ namespace StrmAssistant.Common
         private const string StaticFfprobeVersion = "9.0.2";
 
         // Public third-party static ffprobe build, fetched only for a first-use runtime download;
-        // the plugin does not redistribute it. Point this at your own mirror if preferred.
-        private const string StaticFfprobeUrl =
-            "https://raw.githubusercontent.com/sjtuross/StrmAssistant.Releases/main/static-ffprobe/{0}/ffprobe_" +
-            StaticFfprobeVersion + ".zip";
+        // the plugin does not redistribute it. The URL is pinned to the commit that uploaded the
+        // 9.0.2 archives (2026-11-05) instead of the moving main branch, so the bytes behind it
+        // can never change; the SHA256 values below were computed from that exact commit.
+        private const string StaticFfprobeCommit = "4728021cb8e1adc1862829d8b4de960fe15474d4";
+
+        internal const string StaticFfprobeUrl =
+            "https://raw.githubusercontent.com/sjtuross/StrmAssistant.Releases/" + StaticFfprobeCommit +
+            "/static-ffprobe/{0}/ffprobe_" + StaticFfprobeVersion + ".zip";
+
+        /// <summary>
+        /// SHA256 of the ffprobe archive each platform folder serves at the pinned commit. A
+        /// download is unpacked only after its hash matches; there is no unverified fallback.
+        /// </summary>
+        internal static readonly IReadOnlyDictionary<string, string> StaticFfprobeSha256 =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["linux_x64"] = "a5cd7eb1f218d57e560cc568ddd3e4c40ba499e3c0000a3b43b29efb43a154af",
+                ["linux_arm64"] = "25cea4d479bf10c9e274a3979485dd363959c97fead557e18dc86c7a0ecf8178",
+                ["osx_x64"] = "7f7bc6aa0c2d031741fca24179725e2420e4fcb472dc9f213b56d469528e1d03",
+                ["osx_arm64"] = "df8a53f5a541de7042525539e6f9e5f13b0a7d0979b0de09e9650f7f5a095053",
+                ["win_x64"] = "a21a9341b52faec7b06d5418942c0ba7ef3845911e8f3236b2fa45dc0efa216c"
+            };
+
+        // A static ffprobe archive is a few megabytes; anything far beyond that is an abnormal
+        // download and is discarded instead of being unpacked.
+        internal const long MaxStaticFfprobeArchiveBytes = 100L * 1024 * 1024;
 
         private static readonly object DownloadLock = new object();
         private static readonly SemaphoreSlim DownloadGate = new SemaphoreSlim(1, 1);
@@ -247,6 +273,16 @@ namespace StrmAssistant.Common
                     return null;
                 }
 
+                if (!StaticFfprobeSha256.TryGetValue(platform, out var expectedSha256))
+                {
+                    // Integrity is not optional: without a pinned checksum the archive is never
+                    // downloaded, so no unverified binary can reach the probe path.
+                    Logger?.Info("CustomFfprobe - No pinned SHA256 for the static ffprobe build of " +
+                                 platform + "; download refused");
+
+                    return null;
+                }
+
                 var destination = GetStandardPaths().First();
                 var folder = Path.GetDirectoryName(destination);
 
@@ -296,6 +332,29 @@ namespace StrmAssistant.Common
                     }
 
                     if (!File.Exists(tempZip)) return null;
+
+                    var archiveLength = new FileInfo(tempZip).Length;
+
+                    if (archiveLength > MaxStaticFfprobeArchiveBytes)
+                    {
+                        Logger?.Info("CustomFfprobe - Download failed: archive is " + archiveLength +
+                                     " bytes, above the " + MaxStaticFfprobeArchiveBytes +
+                                     " byte limit");
+
+                        return null;
+                    }
+
+                    var archiveSha256 = ComputeSha256(tempZip);
+
+                    if (!string.Equals(archiveSha256, expectedSha256,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        Logger?.Info("CustomFfprobe - Download failed: SHA256 mismatch for " +
+                                     platform + " (expected " + expectedSha256 + ", got " +
+                                     archiveSha256 + "); archive discarded");
+
+                        return null;
+                    }
 
                     using (var archive = ZipFile.OpenRead(tempZip))
                     {
@@ -352,6 +411,17 @@ namespace StrmAssistant.Common
                 {
                     _downloadTask = null;
                 }
+            }
+        }
+
+        /// <summary>SHA256 of a file as lowercase hex.</summary>
+        internal static string ComputeSha256(string path)
+        {
+            using (var stream = File.OpenRead(path))
+            using (var sha256 = SHA256.Create())
+            {
+                return BitConverter.ToString(sha256.ComputeHash(stream))
+                    .Replace("-", string.Empty).ToLowerInvariant();
             }
         }
 

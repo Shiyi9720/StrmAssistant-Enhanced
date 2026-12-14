@@ -20,6 +20,19 @@ namespace StrmAssistant.Verification
             SubscribePayloads(runner);
             ResponseParsing(runner);
             ImageProxy(runner);
+            PlayedMapping(runner);
+        }
+
+        private static void PlayedMapping(TestRunner runner)
+        {
+            runner.Section("D9. In-library entries map to played, missing entries stay unplayed");
+
+            runner.Check("in library -> played",
+                DiscoverPlayedMapper.MapsToPlayed(new DiscoverMatch { InLibrary = true }));
+            runner.Check("missing -> unplayed",
+                !DiscoverPlayedMapper.MapsToPlayed(DiscoverMatch.Missing));
+            runner.Check("null match -> unplayed",
+                !DiscoverPlayedMapper.MapsToPlayed(null));
         }
 
         private static void CollectionSpecs(TestRunner runner)

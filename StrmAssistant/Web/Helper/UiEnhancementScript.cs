@@ -3066,6 +3066,13 @@ namespace StrmAssistant.Web.Helper
 
         withApiClient(function (client) {
             client.getJSON(client.getUrl('StrmAssistant/Tasks')).then(function (result) {
+                // A refused request carries a message and no task. The panel hides itself
+                // instead of pretending that no task is running.
+                if (result && result.Message) {
+                    if (panel) panel.style.display = 'none';
+                    return;
+                }
+
                 render(result && result.Tasks);
             }, function () {
                 render([]);
@@ -3798,6 +3805,14 @@ namespace StrmAssistant.Web.Helper
         ensurePanel();
         body.innerHTML = '';
 
+        if (data && data.Message && !data.Enabled) {
+            // The server refused the request (the signed-in user is not an administrator or
+            // the identity could not be resolved): hide the panel instead of showing empty
+            // statistics.
+            hidePanel();
+            return;
+        }
+
         if (!data || !data.Enabled) {
             row(section(labels.title), '', labels.none);
             return;
@@ -3870,10 +3885,26 @@ namespace StrmAssistant.Web.Helper
         withApiClient(function (client) {
             client.getJSON(client.getUrl('StrmAssistant/Dashboard')).then(function (result) {
                 render(result);
+
+                if (result && result.Message && !result.Enabled) {
+                    // The panel will never show data for this user, so stop polling.
+                    stop();
+                }
             }, function () {
                 render(null);
             });
         });
+    }
+
+    function stop() {
+        if (!timer) return;
+
+        clearInterval(timer);
+        timer = null;
+    }
+
+    function hidePanel() {
+        if (panel) panel.style.display = 'none';
     }
 
     function start() {

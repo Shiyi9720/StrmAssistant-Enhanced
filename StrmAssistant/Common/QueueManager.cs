@@ -304,8 +304,8 @@ namespace StrmAssistant.Common
         /// </summary>
         private static void ScheduleMediaInfoRestartIfNeeded(Task task)
         {
-            var shouldRestart = task.IsFaulted || _mediaInfoRestartRequested;
-            _mediaInfoRestartRequested = false;
+            var shouldRestart =
+                WorkerStopSignal.ShouldRestartOnExit(task.IsFaulted, ref _mediaInfoRestartRequested);
 
             ScheduleWorkerRestart("MediaInfo", shouldRestart, IsMediaInfoWorkerEnabled, ref _mediaInfoConsecutiveRestarts, EnsureMediaInfoProcessTaskStarted);
         }
@@ -336,8 +336,8 @@ namespace StrmAssistant.Common
 
         private static void ScheduleFingerprintRestartIfNeeded(Task task)
         {
-            var shouldRestart = task.IsFaulted || _fingerprintRestartRequested;
-            _fingerprintRestartRequested = false;
+            var shouldRestart =
+                WorkerStopSignal.ShouldRestartOnExit(task.IsFaulted, ref _fingerprintRestartRequested);
 
             ScheduleWorkerRestart("Fingerprint", shouldRestart, IsCatchupModeEnabled, ref _fingerprintConsecutiveRestarts, EnsureFingerprintProcessTaskStarted);
         }
@@ -356,8 +356,8 @@ namespace StrmAssistant.Common
 
         private static void ScheduleEpisodeRefreshRestartIfNeeded(Task task)
         {
-            var shouldRestart = task.IsFaulted || _episodeRefreshRestartRequested;
-            _episodeRefreshRestartRequested = false;
+            var shouldRestart =
+                WorkerStopSignal.ShouldRestartOnExit(task.IsFaulted, ref _episodeRefreshRestartRequested);
 
             ScheduleWorkerRestart("EpisodeRefresh", shouldRestart, IsCatchupModeEnabled, ref _episodeRefreshConsecutiveRestarts, EnsureEpisodeRefreshProcessTaskStarted);
         }
@@ -376,8 +376,8 @@ namespace StrmAssistant.Common
 
         private static void ScheduleIntroSkipRestartIfNeeded(Task task)
         {
-            var shouldRestart = task.IsFaulted || _introSkipRestartRequested;
-            _introSkipRestartRequested = false;
+            var shouldRestart =
+                WorkerStopSignal.ShouldRestartOnExit(task.IsFaulted, ref _introSkipRestartRequested);
 
             ScheduleWorkerRestart("IntroSkip", shouldRestart, IsIntroSkipWorkerEnabled, ref _introSkipConsecutiveRestarts, EnsureIntroSkipProcessTaskStarted);
         }
@@ -560,8 +560,12 @@ namespace StrmAssistant.Common
                                 break;
                             }
 
-                            var task = Task.Run(() => ProcessMediaInfoItemAsync(taskItem, cooldownSeconds,
-                                isFavorite, cancellationToken), cancellationToken);
+                            // Never dispatch with the token: a cancellation that lands between the
+                            // check above and the scheduling would make Task.Run skip the delegate,
+                            // and its finally is what releases this item's permit and completes its
+                            // pending marker (see QueueDispatch).
+                            var task = QueueDispatch.Start(() => ProcessMediaInfoItemAsync(taskItem,
+                                cooldownSeconds, isFavorite, cancellationToken), cancellationToken);
                             tasks.Add(task);
                             dispatchedIndex = itemIndex + 1;
                         }
@@ -749,7 +753,9 @@ namespace StrmAssistant.Common
                                     break;
                                 }
 
-                                var task = Task.Run(async () =>
+                                // See QueueDispatch: the delegate's finally releases the fingerprint
+                                // permit, so the dispatch must not let a late cancellation skip it.
+                                var task = QueueDispatch.Start(async () =>
                                 {
                                     var skipped = await ProcessFingerprintEpisodeAsync(taskItem, enableImageCapture,
                                         cooldownSeconds, cancellationToken).ConfigureAwait(false);
@@ -1052,8 +1058,10 @@ namespace StrmAssistant.Common
                                 break;
                             }
 
-                            var task = Task.Run(() => RefreshEpisodeItemAsync(taskItem, tier2MaxConcurrentCount,
-                                cancellationToken), cancellationToken);
+                            // See QueueDispatch: the delegate's finally releases the tier2 permit, so
+                            // the dispatch must not let a late cancellation skip it.
+                            var task = QueueDispatch.Start(() => RefreshEpisodeItemAsync(taskItem,
+                                tier2MaxConcurrentCount, cancellationToken), cancellationToken);
                             tasks.Add(task);
                         }
 
@@ -1114,10 +1122,26 @@ namespace StrmAssistant.Common
         /// </summary>
         public static void StopFingerprintAndEpisodeRefreshWorkers()
         {
-            if (FingerprintProcessTask != null) _fingerprintRestartRequested = true;
-            if (EpisodeRefreshProcessTask != null) _episodeRefreshRestartRequested = true;
+            WorkerStopSignal.StopWithRestart(FingerprintProcessTask != null,
+                () => _fingerprintRestartRequested = true, () => CancelWorkers(FingerprintTokenSource));
 
-            CancelWorkers(FingerprintTokenSource, EpisodeRefreshTokenSource);
+            WorkerStopSignal.StopWithRestart(EpisodeRefreshProcessTask != null,
+                () => _episodeRefreshRestartRequested = true,
+                () => CancelWorkers(EpisodeRefreshTokenSource));
+        }
+
+        /// <summary>
+        /// Stops the IntroSkip worker the way the catch-up workers are stopped above: the restart
+        /// request is raised BEFORE the token is cancelled. A bare cancellation loses the worker
+        /// for good when the play session monitor is re-initialised while the old task is still
+        /// winding down (or when the feature is turned off and on): the completion path then sees
+        /// neither a fault nor a restart request, the slot clears, and nothing ever starts the
+        /// worker again.
+        /// </summary>
+        public static void StopIntroSkipWorker()
+        {
+            WorkerStopSignal.StopWithRestart(IntroSkipProcessTask != null,
+                () => _introSkipRestartRequested = true, () => CancelWorkers(IntroSkipTokenSource));
         }
 
         /// <summary>

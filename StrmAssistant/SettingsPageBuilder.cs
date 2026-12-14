@@ -383,6 +383,15 @@ namespace StrmAssistant
 
             about.VersionInfoList.Add(LinkRow(Resources.Wiki_Link, IconNames.menu_book,
                 "https://github.com/Shiyi9720/StrmAssistant-Enhanced#%E8%83%BD%E5%8A%9B%E6%B8%85%E5%8D%95"));
+
+            var acknowledgementRow = new GenericListItem
+            {
+                PrimaryText = Resources.Acknowledgement,
+                IconMode = ItemListIconMode.SmallRegular,
+            };
+
+            acknowledgementRow.Icon = IconNames.handshake;
+            about.VersionInfoList.Add(acknowledgementRow);
         }
 
         private static GenericListItem LinkRow(string text, IconNames icon, string url)

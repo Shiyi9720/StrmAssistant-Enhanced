@@ -60,6 +60,13 @@ jobs:
       - name: Build
         run: dotnet build -c Release StrmAssistant.sln
 
+      # 构建门禁：验证工程必须全绿，否则不出包。
+      # 下面的 artifact 步骤依赖本步骤成功，失败时不会执行。
+      - name: Verification
+        run: |
+          set -euo pipefail
+          dotnet run -c Release --project tests/StrmAssistant.Verification
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
