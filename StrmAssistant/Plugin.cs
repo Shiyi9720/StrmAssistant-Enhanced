@@ -833,7 +833,8 @@ namespace StrmAssistant
 
             if (IntroDbApi != null && refreshedItem is Movie movie &&
                 (options.IntroSkipOptions.IntroDbOptions.EnableMovieIntroDb ||
-                 options.IntroSkipOptions.SkipDbOptions.EnableSkipDb))
+                 options.IntroSkipOptions.SkipDbOptions.EnableSkipDb ||
+                 options.IntroSkipOptions.TodbOptions.EnableTodb))
             {
                 _ = IntroDbApi.ApplyToMovieAsync(movie, System.Threading.CancellationToken.None);
             }

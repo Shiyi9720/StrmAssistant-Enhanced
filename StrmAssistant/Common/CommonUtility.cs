@@ -49,28 +49,22 @@ namespace StrmAssistant.Common
 
         public static bool IsValidProxyUrl(string proxyUrl)
         {
-            try
+            // The shared parser accepts http, https, socks5 and socks5h and rejects everything
+            // else, including a URL whose port or user info cannot be used. Uri is deliberately
+            // not used for SOCKS5: it throws on a password that contains a raw '@'.
+            if (ProxyUrlParser.TryParse(proxyUrl, out var endpoint))
             {
-                var uri = new Uri(proxyUrl);
-
-                var hasUsablePort = uri.IsDefaultPort || uri.Port > 0 && uri.Port <= 65535;
-                var hasUsableUserInfo = string.IsNullOrEmpty(uri.UserInfo) || uri.UserInfo.Contains(":");
-
-                return IsHttpScheme(uri.Scheme) && hasUsablePort && hasUsableUserInfo;
+                return endpoint.Port > 0 && endpoint.Port <= 65535;
             }
-            catch (Exception e)
-            {
-                Plugin.Instance?.Logger?.Debug("CommonUtility - Invalid proxy URL: " + proxyUrl +
-                                               Environment.NewLine + e);
-                return false;
-            }
+
+            Plugin.Instance?.Logger?.Debug("CommonUtility - Invalid proxy URL: " + proxyUrl);
+
+            return false;
         }
 
         public static bool TryParseProxyUrl(string proxyUrl, out string schema, out string host, out int port, out string username, out string password)
         {
-            var parsed = ParseProxyUrl(proxyUrl);
-
-            if (!parsed.HasValue)
+            if (!ProxyUrlParser.TryParse(proxyUrl, out var endpoint))
             {
                 schema = host = username = password = string.Empty;
                 port = 0;
@@ -78,46 +72,28 @@ namespace StrmAssistant.Common
                 return false;
             }
 
-
-            var parts = parsed.Value;
-
-            schema = parts.Schema;
-            host = parts.Host;
-            port = parts.Port;
-            username = parts.Username;
-            password = parts.Password;
+            schema = endpoint.Scheme;
+            host = endpoint.Host;
+            port = endpoint.Port;
+            username = endpoint.Username;
+            password = endpoint.Secret;
 
             return true;
         }
 
-        /// <summary>The parts of a proxy url, or null when it cannot be used.</summary>
-        private static (string Schema, string Host, int Port, string Username, string Password)? ParseProxyUrl(string proxyUrl)
+        /// <summary>
+        /// True when the configured proxy speaks SOCKS5, which needs its own tunnel instead of an
+        /// HTTP proxy. A malformed URL is not SOCKS5, so the caller keeps the existing behaviour.
+        /// </summary>
+        public static bool IsSocks5ProxyUrl(string proxyUrl)
         {
-            Uri uri;
+            return ProxyUrlParser.TryParse(proxyUrl, out var endpoint) && endpoint.IsSocks5;
+        }
 
-            try
-            {
-                uri = new Uri(proxyUrl);
-            }
-            catch (Exception e)
-            {
-                Plugin.Instance?.Logger?.Debug("CommonUtility - Network probe failed" +
-                                               Environment.NewLine + e);
-                return null;
-            }
-
-            if (!IsHttpScheme(uri.Scheme)) return null;
-
-            var port = uri.IsDefaultPort ? DefaultPortOf(uri.Scheme) : uri.Port;
-
-            if (string.IsNullOrEmpty(uri.UserInfo))
-            {
-                return (uri.Scheme, uri.Host, port, string.Empty, string.Empty);
-            }
-
-            var credentials = SplitUserInfo(uri.UserInfo);
-
-            return (uri.Scheme, uri.Host, port, credentials.Username, credentials.Password);
+        /// <summary>Returns the parsed proxy endpoint, or null when the URL cannot be used.</summary>
+        public static ProxyEndpoint? GetProxyEndpoint(string proxyUrl)
+        {
+            return ProxyUrlParser.TryParse(proxyUrl, out var endpoint) ? endpoint : (ProxyEndpoint?) null;
         }
 
         public static (bool isReachable, double? tcpPing) CheckProxyReachability(string host, int port)
@@ -153,6 +129,15 @@ namespace StrmAssistant.Common
         {
             try
             {
+                // A SOCKS5 proxy cannot be reached through HttpClientHandler.ProbeHttpConnect would
+                // build an http:// WebProxy from it, which the proxy does not understand, so the
+                // probe is skipped for that scheme rather than reporting a false failure.
+                if (string.Equals(scheme, ProxyUrlParser.Socks5Scheme, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(scheme, ProxyUrlParser.Socks5HostScheme, StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
                 var proxyUrl = BuildProxyUri(scheme, host, port);
 
                 using var handler = new HttpClientHandler
@@ -272,30 +257,15 @@ namespace StrmAssistant.Common
             return 1.0 - editDistance / (double)longestSide;
         }
 
-        /// <summary>True for the two schemes a proxy may be reached through.</summary>
+        /// <summary>True for the two schemes a plain HTTP URL may use.</summary>
         private static bool IsHttpScheme(string scheme)
         {
             return scheme == Uri.UriSchemeHttp || scheme == Uri.UriSchemeHttps;
         }
 
-        private static int DefaultPortOf(string scheme)
-        {
-            return scheme == Uri.UriSchemeHttp ? 80 : 443;
-        }
-
         private static bool HasCredentials(string username, string password)
         {
             return !string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password);
-        }
-
-        /// <summary>Splits the "user:password" part of a proxy url.</summary>
-        private static (string Username, string Password) SplitUserInfo(string userInfo)
-        {
-            var parts = userInfo.Split(':');
-
-            var password = parts.Length > 1 ? parts[1] : string.Empty;
-
-            return (parts[0], password);
         }
 
         private static bool IsNoContent(Task<HttpResponseMessage> task)

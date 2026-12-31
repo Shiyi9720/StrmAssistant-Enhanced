@@ -27,6 +27,8 @@
     <Compile Include="..\..\StrmAssistant\Common\DiscoverImageProxy.cs" Link="src\DiscoverImageProxy.cs" />
     <Compile Include="..\..\StrmAssistant\Common\SourceBackoff.cs" Link="src\SourceBackoff.cs" />
     <Compile Include="..\..\StrmAssistant\Common\SkipDbParser.cs" Link="src\SkipDbParser.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\TodbParser.cs" Link="src\TodbParser.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\IntroSourceChain.cs" Link="src\IntroSourceChain.cs" />
     <Compile Include="..\..\StrmAssistant\Common\MetadataDiff.cs" Link="src\MetadataDiff.cs" />
     <Compile Include="..\..\StrmAssistant\Common\ProviderSearchKeys.cs" Link="src\ProviderSearchKeys.cs" />
     <Compile Include="..\..\StrmAssistant\Common\TagListMatcher.cs" Link="src\TagListMatcher.cs" />
@@ -68,6 +70,9 @@
     <Compile Include="..\..\StrmAssistant\Common\PluginUpdateInstaller.cs" Link="src\PluginUpdateInstaller.cs" />
     <Compile Include="..\..\StrmAssistant\Common\DiscMainVideoResolver.cs" Link="src\DiscMainVideoResolver.cs" />
     <Compile Include="..\..\StrmAssistant\Common\ProxyApi.cs" Link="src\ProxyApi.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\Socks5Client.cs" Link="src\Socks5Client.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\BlackBarDetector.cs" Link="src\BlackBarDetector.cs" />
+    <Compile Include="..\..\StrmAssistant\Common\BmpDecoder.cs" Link="src\BmpDecoder.cs" />
     <Compile Include="..\..\StrmAssistant\Common\CommonUtility.cs" Link="src\CommonUtility.cs" />
     <Compile Include="..\..\StrmAssistant\Common\EmbyWebAssetLocator.cs" Link="src\EmbyWebAssetLocator.cs" />
     <Compile Include="..\..\StrmAssistant\Properties\SatelliteResourceManager.cs" Link="src\SatelliteResourceManager.cs" />

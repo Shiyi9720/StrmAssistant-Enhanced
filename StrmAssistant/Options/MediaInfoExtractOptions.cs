@@ -157,6 +157,43 @@ namespace StrmAssistant.Options
         [DescriptionL("MediaInfoExtractOptions_CropPortraitScreenshots_Crop_vertical_screenshots_to_a_2_3_aspect_ratio__Default_is_False_", typeof(Resources))]
         public bool CropPortraitScreenshots { get; set; } = false;
 
+        [DisplayName("自动裁剪黑边")]
+        [Description("检测截图与 BIF 缩略图里的上下黑边（letterbox）与左右黑边（pillarbox）并裁掉。" +
+                     "由插件自行按行/列亮度判定，不依赖 ffmpeg cropdetect，也不启动外部进程。" +
+                     "裁剪在 16:9 / 2:3 比例校正之前执行。默认关闭。")]
+        public bool CropBlackBars { get; set; } = false;
+
+        [DisplayName("黑边检测：同时处理左右黑边")]
+        [Description("开启时同时检测并裁掉左右黑边（pillarbox）；关闭时只处理上下黑边（letterbox）。默认开启。")]
+        [VisibleCondition(nameof(CropBlackBars), SimpleCondition.IsTrue)]
+        public bool CropBlackBarsPillarbox { get; set; } = true;
+
+        [DisplayName("黑边检测：最大平均亮度")]
+        [Description("一行/一列的平均亮度不超过该值才可能是黑边。编码后的黑 rarely 为 0，需要留出余量。默认 16。")]
+        [Required, MinValue(0), MaxValue(64)]
+        [VisibleCondition(nameof(CropBlackBars), SimpleCondition.IsTrue)]
+        public int BlackBarMaxMeanLuminance { get; set; } = 16;
+
+        [DisplayName("黑边检测：最大亮度方差")]
+        [Description("一行/一列的亮度方差不超过该值才判为黑边，用于区分真正的黑边与整体偏暗的画面。" +
+                     "夜景平均亮度也低，但像素有起伏，不会被误判。默认 8。")]
+        [Required, MinValue(0), MaxValue(255)]
+        [VisibleCondition(nameof(CropBlackBars), SimpleCondition.IsTrue)]
+        public int BlackBarMaxVariance { get; set; } = 8;
+
+        [DisplayName("黑边检测：暗像素占比（%）")]
+        [Description("一行/一列中亮度不超过暗像素阈值的像素占比达到该百分比才判为黑边。" +
+                     "真正的黑边是均匀的暗，默认 98 只给少量噪点留余量。默认 98。")]
+        [Required, MinValue(50), MaxValue(100)]
+        [VisibleCondition(nameof(CropBlackBars), SimpleCondition.IsTrue)]
+        public int BlackBarMinDarkPixelPercent { get; set; } = 98;
+
+        [DisplayName("黑边检测：最少保留画面（%）")]
+        [Description("裁剪后至少保留原画面面积的该百分比。整幅画面几乎全黑时拒绝裁剪，避免把图片裁成一条。默认 50。")]
+        [Required, MinValue(10), MaxValue(100)]
+        [VisibleCondition(nameof(CropBlackBars), SimpleCondition.IsTrue)]
+        public int BlackBarMinContentPercent { get; set; } = 50;
+
         [DisplayNameL("MediaInfoExtractOptions_DetectHdrVivid_Detect_HDR_Vivid", typeof(Resources))]
         [DescriptionL("MediaInfoExtractOptions_DetectHdrVivid_Probes_the_first_video_frame_for_CUVA_2094_10_metadata_and_tags_matching_videos_as_HDR_Vivid__Default_is_False_", typeof(Resources))]
         public bool DetectHdrVivid { get; set; } = false;

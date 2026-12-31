@@ -26,11 +26,15 @@ namespace StrmAssistant.Common
     /// same item that does have an IMDb id.
     ///
     /// introdb.app is asked first. When it has no usable data (not found, empty segments or a
-    /// transport failure), theintrodb.org is asked as a second source. When both have no usable
-    /// data and SkipDb is enabled, SkipDB.tv is asked as a third source. Results are merged per
+    /// transport failure), theintrodb.org is asked as a second source. SkipDB.tv and TheOtherDB
+    /// are optional further sources; each has its own switch and its own priority, so the
+    /// configured order decides which of them is asked before the other. Results are merged per
     /// segment type with the earlier source taking precedence, so a title that only carries one
     /// of intro/credits on one service still gets what is available, and a segment reported by
     /// several services is only used once.
+    ///
+    /// Every source is indexed by a different id: the three original ones by IMDb id, TheOtherDB
+    /// by TMDB id. A source is only asked when the item carries the id it needs.
     ///
     /// Results are cached on disk and feed the very same chapter marker store that the
     /// fingerprint based detection writes to, which means the caller can simply ask for markers
@@ -44,6 +48,7 @@ namespace StrmAssistant.Common
         private const string StoreFileName = "StrmAssistant.IntroDb.json";
         private const string MarkerSuffix = ChapterApi.MarkerSuffix;
         private const string SkipDbCacheKeySuffix = "|skipdb";
+        private const string TodbCacheKeySuffix = "|todb";
 
         private static readonly TimeSpan RequestInterval = TimeSpan.FromMilliseconds(500);
         private static readonly TimeSpan PersistInterval = TimeSpan.FromSeconds(30);
@@ -59,7 +64,8 @@ namespace StrmAssistant.Common
         {
             Primary,
             Secondary,
-            SkipDb
+            SkipDb,
+            Todb
         }
 
         private readonly ILogger _logger;
@@ -102,18 +108,27 @@ namespace StrmAssistant.Common
             {
                 var options = GetOptions();
                 var skipDbOptions = GetSkipDbOptions();
+                var todbOptions = GetTodbOptions();
 
-                if ((!options.EnableIntroDb && !skipDbOptions.EnableSkipDb) ||
+                if ((!options.EnableIntroDb && !skipDbOptions.EnableSkipDb && !todbOptions.EnableTodb) ||
                     season is null || episodes is null) return;
 
                 var imdbId = ResolveImdbId(season.Series);
-                if (imdbId is null) return;
+                var tmdbId = ResolveTmdbId(season.Series);
+
+                // TheOtherDB is keyed by TMDB id, so an item that only carries a TMDB id can still
+                // be looked up when that source is enabled. With it off this is the unchanged
+                // "no IMDb id, nothing to ask" exit.
+                if (imdbId is null && (tmdbId is null || !todbOptions.EnableTodb)) return;
 
                 // The final marker gate uses the threshold of whichever source family is
-                // authoritative: IntroDb when it is enabled, otherwise SkipDb.
+                // authoritative: IntroDb when it is enabled, otherwise SkipDb. TheOtherDB markers
+                // carry no confidence at all, so its segments pass any threshold.
                 var minimumConfidencePercent = options.EnableIntroDb
                     ? options.MinimumConfidencePercent
-                    : skipDbOptions.SkipDbConfidenceThreshold;
+                    : skipDbOptions.EnableSkipDb
+                        ? skipDbOptions.SkipDbConfidenceThreshold
+                        : 0;
 
                 var applied = 0;
 
@@ -126,11 +141,12 @@ namespace StrmAssistant.Common
                     if (episode.ParentIndexNumber < 1 || episode.IndexNumber < 1) continue;
 
                     var entry = await GetOrFetchAsync(
-                            GetEpisodeCacheKey(imdbId, episode.ParentIndexNumber.Value, episode.IndexNumber.Value,
-                                skipDbOptions.EnableSkipDb),
-                            imdbId, episode.ParentIndexNumber, episode.IndexNumber, false,
+                            GetEpisodeCacheKey(imdbId, tmdbId, episode.ParentIndexNumber.Value,
+                                episode.IndexNumber.Value, skipDbOptions.EnableSkipDb,
+                                todbOptions.EnableTodb),
+                            imdbId, tmdbId, episode.ParentIndexNumber, episode.IndexNumber, false,
                             GetDurationSeconds(episode), options.EnableIntroDb, skipDbOptions.EnableSkipDb,
-                            cancellationToken)
+                            todbOptions.EnableTodb, cancellationToken)
                         .ConfigureAwait(false);
 
                     if (entry is null || !entry.Found) continue;
@@ -166,25 +182,30 @@ namespace StrmAssistant.Common
             {
                 var options = GetOptions();
                 var skipDbOptions = GetSkipDbOptions();
+                var todbOptions = GetTodbOptions();
 
-                if ((!options.EnableIntroDb && !skipDbOptions.EnableSkipDb) ||
+                if ((!options.EnableIntroDb && !skipDbOptions.EnableSkipDb && !todbOptions.EnableTodb) ||
                     episode?.IndexNumber is null ||
                     episode.ParentIndexNumber is null || episode.ParentIndexNumber < 1) return false;
 
                 var imdbId = ResolveImdbId(episode.Series);
-                if (imdbId is null) return false;
+                var tmdbId = ResolveTmdbId(episode.Series);
+
+                if (imdbId is null && (tmdbId is null || !todbOptions.EnableTodb)) return false;
 
                 var entry = await GetOrFetchAsync(
-                        GetEpisodeCacheKey(imdbId, episode.ParentIndexNumber.Value, episode.IndexNumber.Value,
-                            skipDbOptions.EnableSkipDb),
-                        imdbId, episode.ParentIndexNumber, episode.IndexNumber, false,
+                        GetEpisodeCacheKey(imdbId, tmdbId, episode.ParentIndexNumber.Value,
+                            episode.IndexNumber.Value, skipDbOptions.EnableSkipDb, todbOptions.EnableTodb),
+                        imdbId, tmdbId, episode.ParentIndexNumber, episode.IndexNumber, false,
                         GetDurationSeconds(episode), options.EnableIntroDb, skipDbOptions.EnableSkipDb,
-                        cancellationToken)
+                        todbOptions.EnableTodb, cancellationToken)
                     .ConfigureAwait(false);
 
                 var minimumConfidencePercent = options.EnableIntroDb
                     ? options.MinimumConfidencePercent
-                    : skipDbOptions.SkipDbConfidenceThreshold;
+                    : skipDbOptions.EnableSkipDb
+                        ? skipDbOptions.SkipDbConfidenceThreshold
+                        : 0;
 
                 var applied = entry != null && entry.Found &&
                               ApplyMarkers(episode, entry, options, minimumConfidencePercent);
@@ -216,33 +237,41 @@ namespace StrmAssistant.Common
             {
                 var options = GetOptions();
                 var skipDbOptions = GetSkipDbOptions();
+                var todbOptions = GetTodbOptions();
 
-                if ((!options.EnableMovieIntroDb && !skipDbOptions.EnableSkipDb) ||
+                if ((!options.EnableMovieIntroDb && !skipDbOptions.EnableSkipDb && !todbOptions.EnableTodb) ||
                     movie is null || movie.InternalId == 0) return false;
 
                 var imdbId = ResolveImdbId(movie);
-                if (imdbId is null)
+                var tmdbId = ResolveTmdbId(movie);
+
+                if (imdbId is null && (tmdbId is null || !todbOptions.EnableTodb))
                 {
                     _logger?.Debug("IntroDb - Movie skipped, no IMDb id: " + movie.Name);
                     return false;
                 }
 
-                var entry = await GetOrFetchAsync(GetMovieCacheKey(imdbId, skipDbOptions.EnableSkipDb),
-                        imdbId, null, null, true, GetDurationSeconds(movie), options.EnableMovieIntroDb,
-                        skipDbOptions.EnableSkipDb, cancellationToken)
+                var entry = await GetOrFetchAsync(
+                        GetMovieCacheKey(imdbId, tmdbId, skipDbOptions.EnableSkipDb, todbOptions.EnableTodb),
+                        imdbId, tmdbId, null, null, true, GetDurationSeconds(movie),
+                        options.EnableMovieIntroDb, skipDbOptions.EnableSkipDb, todbOptions.EnableTodb,
+                        cancellationToken)
                     .ConfigureAwait(false);
 
                 PersistIfNeeded();
 
                 if (entry is null || !entry.Found || !entry.HasOutro())
                 {
-                    _logger?.Debug("IntroDb - No movie credits: " + imdbId + " - " + movie.Name);
+                    _logger?.Debug("IntroDb - No movie credits: " + (imdbId ?? "tmdb:" + tmdbId) + " - " +
+                                   movie.Name);
                     return false;
                 }
 
                 var minimumConfidencePercent = options.EnableMovieIntroDb
                     ? options.MinimumConfidencePercent
-                    : skipDbOptions.SkipDbConfidenceThreshold;
+                    : skipDbOptions.EnableSkipDb
+                        ? skipDbOptions.SkipDbConfidenceThreshold
+                        : 0;
 
                 if (!PassesThreshold(entry.OutroConfidence, minimumConfidencePercent))
                 {
@@ -273,7 +302,7 @@ namespace StrmAssistant.Common
                 var record = new IntroDbMovieOutroEntry
                 {
                     ItemId = movie.InternalId,
-                    ImdbId = imdbId,
+                    ImdbId = imdbId ?? ("tmdb:" + tmdbId),
                     Name = movie.Name,
                     Path = movie.Path,
                     OutroStartMs = entry.OutroStartMs,
@@ -291,7 +320,8 @@ namespace StrmAssistant.Common
 
                 PersistIfNeeded(true);
 
-                _logger?.Info("IntroDb - Movie credits recorded: " + movie.Name + " (" + imdbId + ") " +
+                _logger?.Info("IntroDb - Movie credits recorded: " + movie.Name + " (" +
+                              (imdbId ?? "tmdb:" + tmdbId) + ") " +
                               TimeSpan.FromTicks(startTicks).ToString(@"hh\:mm\:ss\.fff") + " - " +
                               TimeSpan.FromTicks(endTicks).ToString(@"hh\:mm\:ss\.fff"));
 
@@ -319,23 +349,49 @@ namespace StrmAssistant.Common
             return Plugin.Instance?.GetPluginOptions()?.IntroSkipOptions?.SkipDbOptions ?? new SkipDbOptions();
         }
 
-        // The SkipDb suffix keeps its results apart from the IntroDb-only cache keys. A cache
-        // entry written before SkipDb was enabled therefore does not hide the new source, and
-        // turning SkipDb back off falls back to the existing IntroDb entries.
-        private static string GetEpisodeCacheKey(string imdbId, int season, int episode, bool includeSkipDb)
+        private static TodbOptions GetTodbOptions()
         {
-            return "tv|" + imdbId + "|" + season + "|" + episode + (includeSkipDb ? SkipDbCacheKeySuffix : "");
+            return Plugin.Instance?.GetPluginOptions()?.IntroSkipOptions?.TodbOptions ?? new TodbOptions();
         }
 
-        private static string GetMovieCacheKey(string imdbId, bool includeSkipDb)
+        // The SkipDb and Todb suffixes keep their results apart from the IntroDb-only cache keys.
+        // A cache entry written before one of them was enabled therefore does not hide the new
+        // source, and turning it back off falls back to the existing IntroDb entries. With both
+        // sources off the key is byte for byte the one used before they existed, so an upgrade
+        // keeps every cached entry.
+        private static string GetEpisodeCacheKey(string imdbId, string tmdbId, int season, int episode,
+            bool includeSkipDb, bool includeTodb)
         {
-            return "movie|" + imdbId + (includeSkipDb ? SkipDbCacheKeySuffix : "");
+            var key = "tv|" + (imdbId ?? string.Empty) + "|" + season + "|" + episode;
+
+            // TheOtherDB is keyed by TMDB id, so the id it was answered for is part of the key.
+            if (includeTodb) key += "|" + (tmdbId ?? string.Empty);
+            if (includeSkipDb) key += SkipDbCacheKeySuffix;
+            if (includeTodb) key += TodbCacheKeySuffix;
+
+            return key;
         }
 
-        // Entries fetched with SkipDb enabled carry the suffix and age out on the SkipDb cache
-        // window; IntroDb-only entries keep the existing IntroDb cache window.
+        private static string GetMovieCacheKey(string imdbId, string tmdbId, bool includeSkipDb, bool includeTodb)
+        {
+            var key = "movie|" + (imdbId ?? string.Empty);
+
+            if (includeTodb) key += "|" + (tmdbId ?? string.Empty);
+            if (includeSkipDb) key += SkipDbCacheKeySuffix;
+            if (includeTodb) key += TodbCacheKeySuffix;
+
+            return key;
+        }
+
+        // Entries fetched with Todb enabled age out on the Todb cache window, those with SkipDb on
+        // the SkipDb window; IntroDb-only entries keep the existing IntroDb cache window.
         private static int GetCacheExpiryDays(string cacheKey)
         {
+            if (cacheKey != null && cacheKey.EndsWith(TodbCacheKeySuffix, StringComparison.Ordinal))
+            {
+                return GetTodbOptions().TodbCacheDays;
+            }
+
             return cacheKey != null && cacheKey.EndsWith(SkipDbCacheKeySuffix, StringComparison.Ordinal)
                 ? GetSkipDbOptions().SkipDbCacheDays
                 : GetOptions().CacheExpiryDays;
@@ -403,6 +459,29 @@ namespace StrmAssistant.Common
             return null;
         }
 
+        /// <summary>
+        /// The TMDB id TheOtherDB is indexed by, or null when the item has none. Unlike the IMDb
+        /// lookup above this does not look for another local copy: TMDB is the id Emby itself
+        /// matched the item with, so an item without one has no TMDB identity to borrow.
+        /// </summary>
+        private static string ResolveTmdbId(BaseItem item)
+        {
+            var tmdbId = item?.GetProviderId(MetadataProviders.Tmdb);
+
+            if (string.IsNullOrWhiteSpace(tmdbId)) return null;
+
+            tmdbId = tmdbId.Trim();
+
+            // TheOtherDB documents the platform value as a string; a numeric TMDB id is what
+            // Emby stores. Anything that is not a plain number is not a TMDB id.
+            foreach (var c in tmdbId)
+            {
+                if (c < '0' || c > '9') return null;
+            }
+
+            return tmdbId;
+        }
+
         private static string NormalizeImdbId(string imdbId)
         {
             if (string.IsNullOrWhiteSpace(imdbId)) return null;
@@ -412,15 +491,15 @@ namespace StrmAssistant.Common
             return ImdbIdPattern.IsMatch(imdbId) ? imdbId : null;
         }
 
-        private async Task<IntroDbCacheEntry> GetOrFetchAsync(string cacheKey, string imdbId, int? season,
-            int? episode, bool isMovie, long? durationSeconds, bool useIntroDbSources, bool useSkipDbSources,
-            CancellationToken cancellationToken)
+        private async Task<IntroDbCacheEntry> GetOrFetchAsync(string cacheKey, string imdbId, string tmdbId,
+            int? season, int? episode, bool isMovie, long? durationSeconds, bool useIntroDbSources,
+            bool useSkipDbSources, bool useTodbSources, CancellationToken cancellationToken)
         {
             var cached = TryGetCached(cacheKey);
             if (cached != null) return cached;
 
-            var entry = await RequestSegmentsAsync(imdbId, season, episode, isMovie, durationSeconds,
-                    useIntroDbSources, useSkipDbSources, cancellationToken)
+            var entry = await RequestSegmentsAsync(imdbId, tmdbId, season, episode, isMovie, durationSeconds,
+                    useIntroDbSources, useSkipDbSources, useTodbSources, cancellationToken)
                 .ConfigureAwait(false);
 
             if (entry is null) return null;
@@ -453,101 +532,54 @@ namespace StrmAssistant.Common
             }
         }
 
-        private async Task<IntroDbCacheEntry> RequestSegmentsAsync(string imdbId, int? season, int? episode,
-            bool isMovie, long? durationSeconds, bool useIntroDbSources, bool useSkipDbSources,
-            CancellationToken cancellationToken)
+        /// <summary>
+        /// Asks the enabled sources in their configured order and returns the entry to use, or
+        /// null when nothing may be cached.
+        ///
+        /// The ordering, the fallback and the negative-caching rules live in
+        /// <see cref="IntroSourceChain"/> so that they can be verified without Emby; this method
+        /// only supplies the per-source request and the merge.
+        /// </summary>
+        private async Task<IntroDbCacheEntry> RequestSegmentsAsync(string imdbId, string tmdbId, int? season,
+            int? episode, bool isMovie, long? durationSeconds, bool useIntroDbSources, bool useSkipDbSources,
+            bool useTodbSources, CancellationToken cancellationToken)
         {
-            IntroDbCacheEntry primary = null;
-            IntroDbCacheEntry secondary = null;
+            var skipDbOptions = GetSkipDbOptions();
+            var todbOptions = GetTodbOptions();
 
-            if (useIntroDbSources)
-            {
-                primary = await RequestSourceAsync(SegmentSource.Primary, imdbId, season, episode, isMovie,
-                    durationSeconds, cancellationToken).ConfigureAwait(false);
+            var order = IntroSourceChain.Order(useIntroDbSources, useSkipDbSources, useTodbSources,
+                skipDbOptions.SkipDbPriority, todbOptions.TodbPriority);
 
-                if (primary != null && primary.HasAnySegment()) return primary;
+            // A source whose id the item does not carry is not part of this lookup at all, so it
+            // is dropped before the chain runs rather than counted as a failure.
+            order = IntroSourceChain.Queryable(order, imdbId != null, tmdbId != null);
 
-                secondary = await RequestSourceAsync(SegmentSource.Secondary, imdbId, season, episode, isMovie,
-                    durationSeconds, cancellationToken).ConfigureAwait(false);
+            if (order.Length == 0) return null;
 
-                if (secondary != null && secondary.HasAnySegment())
-                {
-                    return primary is null ? secondary : MergeEntries(primary, secondary);
-                }
-            }
+            var result = await IntroSourceChain.RunAsync<IntroDbCacheEntry>(order,
+                    source => RequestSourceAsync(ToSegmentSource(source), imdbId, tmdbId, season, episode,
+                        isMovie, durationSeconds, cancellationToken),
+                    entry => entry.HasAnySegment(),
+                    MergeByPrecedence)
+                .ConfigureAwait(false);
 
-            if (useSkipDbSources)
-            {
-                var skipDb = await RequestSourceAsync(SegmentSource.SkipDb, imdbId, season, episode, isMovie,
-                    durationSeconds, cancellationToken).ConfigureAwait(false);
-
-                if (skipDb != null && skipDb.HasAnySegment())
-                {
-                    return MergeByPrecedence(primary, secondary, skipDb);
-                }
-
-                // SkipDb did not answer at all (transport failure or an open circuit). Do not
-                // write a negative cache entry: that would hide SkipDb until the cache expires
-                // even though the other sources had no data either. The next scan retries. Nothing
-                // is cached, so the existing IntroDb behavior is unchanged.
-                if (skipDb is null) return null;
-
-                // SkipDb definitively answered "not found". With SkipDb as the only enabled
-                // source that negative result is the one to cache; when IntroDb was queried too,
-                // keep the primary-negative rule below.
-                if (!useIntroDbSources) return skipDb;
-            }
-
-            // Cache a negative result only when the primary actually answered "not found". A
-            // primary that failed (timeout, 5xx, circuit open) must be retried on the next scan,
-            // even when the other sources had nothing either.
-            return primary;
+            return result.Found ? result.Entry : result.NegativeEntry;
         }
 
-        /// <summary>
-        /// Merges the two sources per segment type. The primary keeps both segment types it has;
-        /// the secondary only contributes types the primary did not provide. This also removes
-        /// duplicates: a segment present in both sources is written once, from the primary.
-        /// </summary>
-        private static IntroDbCacheEntry MergeEntries(IntroDbCacheEntry primary, IntroDbCacheEntry secondary)
+        private static SegmentSource ToSegmentSource(IntroSegmentSource source)
         {
-            var entry = new IntroDbCacheEntry { Found = true };
-
-            if (primary.HasIntro() || !secondary.HasIntro())
+            switch (source)
             {
-                entry.IntroStartMs = primary.IntroStartMs;
-                entry.IntroEndMs = primary.IntroEndMs;
-                entry.IntroConfidence = primary.IntroConfidence;
-                entry.IntroSubmissionCount = primary.IntroSubmissionCount;
+                case IntroSegmentSource.Primary: return SegmentSource.Primary;
+                case IntroSegmentSource.Secondary: return SegmentSource.Secondary;
+                case IntroSegmentSource.SkipDb: return SegmentSource.SkipDb;
+                default: return SegmentSource.Todb;
             }
-            else
-            {
-                CopyIntroFields(entry, secondary);
-            }
-
-            if (primary.HasOutro() || !secondary.HasOutro())
-            {
-                entry.OutroStartMs = primary.OutroStartMs;
-                entry.OutroEndMs = primary.OutroEndMs;
-                entry.OutroEndOpen = primary.OutroEndOpen;
-                entry.OutroConfidence = primary.OutroConfidence;
-                entry.OutroSubmissionCount = primary.OutroSubmissionCount;
-            }
-            else
-            {
-                entry.OutroStartMs = secondary.OutroStartMs;
-                entry.OutroEndMs = secondary.OutroEndMs;
-                entry.OutroEndOpen = secondary.OutroEndOpen;
-                entry.OutroConfidence = secondary.OutroConfidence;
-                entry.OutroSubmissionCount = secondary.OutroSubmissionCount;
-            }
-
-            return entry;
         }
 
         /// <summary>
         /// Merges any number of sources per segment type, with the earlier argument taking
-        /// precedence. Used for the three source chain; entries that failed to answer are null and
+        /// precedence. Used for the whole source chain; entries that failed to answer are null and
         /// simply contribute nothing.
         /// </summary>
         private static IntroDbCacheEntry MergeByPrecedence(params IntroDbCacheEntry[] sources)
@@ -581,8 +613,9 @@ namespace StrmAssistant.Common
             return null;
         }
 
-        private async Task<IntroDbCacheEntry> RequestSourceAsync(SegmentSource source, string imdbId, int? season,
-            int? episode, bool isMovie, long? durationSeconds, CancellationToken cancellationToken)
+        private async Task<IntroDbCacheEntry> RequestSourceAsync(SegmentSource source, string imdbId,
+            string tmdbId, int? season, int? episode, bool isMovie, long? durationSeconds,
+            CancellationToken cancellationToken)
         {
             if (DateTime.UtcNow < GetUnavailableUntil(source)) return null;
 
@@ -598,9 +631,15 @@ namespace StrmAssistant.Common
                     await Task.Delay(RequestInterval - elapsed, cancellationToken).ConfigureAwait(false);
                 }
 
+                // TheOtherDB is the only source that takes its parameters in a JSON body and is
+                // therefore the only one asked with POST; the three original sources are GET.
+                var isTodb = source == SegmentSource.Todb;
+
                 var options = new HttpRequestOptions
                 {
-                    Url = BuildUrl(source, imdbId, season, episode, isMovie, durationSeconds),
+                    Url = isTodb
+                        ? TodbEndpoints.BuildMetadataUrl()
+                        : BuildUrl(source, imdbId, season, episode, isMovie, durationSeconds),
                     CancellationToken = cancellationToken,
                     AcceptHeader = "application/json",
                     UserAgent = "StrmAssistant",
@@ -629,7 +668,37 @@ namespace StrmAssistant.Common
                     }
                 }
 
-                using var response = await _httpClient.SendAsync(options, "GET").ConfigureAwait(false);
+                if (isTodb)
+                {
+                    var body = TodbEndpoints.BuildMetadataRequestBody(tmdbId, isMovie, season, episode);
+
+                    if (body is null)
+                    {
+                        // No usable TMDB id; the source was already filtered out by the chain, so
+                        // reaching here means the configuration changed mid-flight.
+                        return null;
+                    }
+
+                    options.RequestContent = body.AsMemory();
+                    options.RequestContentType = "application/json";
+
+                    // Reading is public; the playback key only raises the rate limit and is sent
+                    // as the bearer token the playback app itself uses.
+                    var todbKey = GetTodbOptions().TodbApiKey;
+
+                    if (!string.IsNullOrWhiteSpace(todbKey))
+                    {
+                        var headers = options.RequestHeaders;
+
+                        if (headers != null)
+                        {
+                            headers["Authorization"] = "Bearer " + todbKey.Trim();
+                        }
+                    }
+                }
+
+                using var response = await _httpClient
+                    .SendAsync(options, isTodb ? "POST" : "GET").ConfigureAwait(false);
 
                 if (response.StatusCode == HttpStatusCode.NotFound)
                 {
@@ -639,13 +708,19 @@ namespace StrmAssistant.Common
 
                 if (response.StatusCode != HttpStatusCode.OK)
                 {
-                    if ((int) response.StatusCode >= 500 || response.StatusCode == (HttpStatusCode) 429)
+                    // A 422 is TheOtherDB rejecting the request shape (an unknown platform type or
+                    // a page size above 30). That is a configuration problem rather than an
+                    // outage, so it must not open the circuit breaker.
+                    var isBadRequest = isTodb && (int)response.StatusCode == 422;
+
+                    if (!isBadRequest && ((int) response.StatusCode >= 500 ||
+                                          response.StatusCode == (HttpStatusCode) 429))
                     {
                         SetUnavailable(source);
                     }
 
                     _logger?.Debug("IntroDb - " + source + " returned " + (int)response.StatusCode + " for " +
-                                   imdbId + " S" + season + "E" + episode);
+                                   (isTodb ? tmdbId : imdbId) + " S" + season + "E" + episode);
                     // Do not cache failures, the service may be temporarily unavailable.
                     return null;
                 }
@@ -656,7 +731,10 @@ namespace StrmAssistant.Common
                     ? ParsePrimary(_jsonSerializer.DeserializeFromStream<IntroDbSegments>(contentStream))
                     : source == SegmentSource.Secondary
                         ? ParseSecondary(_jsonSerializer.DeserializeFromStream<TheIntroDbMedia>(contentStream))
-                        : ParseSkipDb(_jsonSerializer.DeserializeFromStream<SkipDbSegments>(contentStream));
+                        : source == SegmentSource.SkipDb
+                            ? ParseSkipDb(_jsonSerializer.DeserializeFromStream<SkipDbSegments>(contentStream))
+                            : ParseTodb(_jsonSerializer.DeserializeFromStream<TodbMetadataResponse>(contentStream),
+                                durationSeconds);
 
                 SourceBackoff.ReportSuccess(BackoffKey(source));
 
@@ -810,6 +888,42 @@ namespace StrmAssistant.Common
             }
 
             if (parsed.HasOutro() && PassesThreshold(parsed.OutroConfidence, threshold))
+            {
+                entry.OutroStartMs = parsed.OutroStartMs;
+                entry.OutroEndMs = parsed.OutroEndMs;
+                entry.OutroEndOpen = parsed.OutroEndOpen;
+                entry.OutroConfidence = parsed.OutroConfidence;
+            }
+
+            entry.Found = entry.HasAnySegment();
+
+            return entry;
+        }
+
+        /// <summary>
+        /// Normalises a TheOtherDB response. The service answers 200 with an empty item list when
+        /// it has nothing, so an empty list is a confirmed "not found" rather than a failure and
+        /// may be cached.
+        /// </summary>
+        private static IntroDbCacheEntry ParseTodb(TodbMetadataResponse response, long? durationSeconds)
+        {
+            var options = GetTodbOptions();
+
+            // Without duration matching the parser keeps the order the service returned instead
+            // of picking the version whose runtime is closest to the item.
+            var parsed = TodbParser.Parse(response,
+                options.TodbDurationMatching ? durationSeconds : null);
+
+            var entry = new IntroDbCacheEntry();
+
+            if (parsed.HasIntro())
+            {
+                entry.IntroStartMs = parsed.IntroStartMs;
+                entry.IntroEndMs = parsed.IntroEndMs;
+                entry.IntroConfidence = parsed.IntroConfidence;
+            }
+
+            if (parsed.HasOutro())
             {
                 entry.OutroStartMs = parsed.OutroStartMs;
                 entry.OutroEndMs = parsed.OutroEndMs;

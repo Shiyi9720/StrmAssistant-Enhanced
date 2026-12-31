@@ -7,8 +7,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Net;
 using System.Net.Http;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -113,8 +115,16 @@ namespace StrmAssistant.Common
             }
         }
 
-        public static HttpClientHandler CreateHttpClientHandler()
+        /// <summary>
+        /// Builds the handler the proxied requests use. For an http/https proxy this is the
+        /// ordinary <see cref="HttpClientHandler"/> with a <see cref="WebProxy"/>; for a SOCKS5
+        /// proxy it is a handler whose connection callback opens the tunnel itself, because
+        /// netstandard2.1 exposes no SOCKS5 support.
+        /// </summary>
+        public static HttpMessageHandler CreateHttpClientHandler()
         {
+            if (CommonUtility.IsSocks5ProxyUrl(GetOptions().ProxyServer)) return CreateSocks5Handler();
+
             var handler = new HttpClientHandler
             {
                 Proxy = CreateWebProxy(),
@@ -123,6 +133,192 @@ namespace StrmAssistant.Common
             };
 
             return handler;
+        }
+
+        /// <summary>
+        /// True when the configured proxy is a SOCKS5 one, which needs the tunnel handler.
+        /// </summary>
+        public static bool IsSocks5Configured()
+        {
+            return GetOptions().EnableProxyServer && CommonUtility.IsSocks5ProxyUrl(GetOptions().ProxyServer);
+        }
+
+        /// <summary>
+        /// Builds a handler that tunnels through a SOCKS5 proxy.
+        ///
+        /// netstandard2.1 has no <c>SocketsHttpHandler</c> and therefore no <c>ConnectCallback</c>
+        /// to compile against, but the plugin runs on .NET (Core) where the type does exist. It is
+        /// resolved reflectively once and the callback is attached through a compiled expression
+        /// tree, which keeps the assembly free of a compile-time dependency on a type the target
+        /// framework does not know. A host without the type falls back to the plain handler, so
+        /// an http/https proxy keeps working there.
+        ///
+        /// <c>UseProxy</c> is left off on purpose: with it off the callback receives the real
+        /// target endpoint, and <c>InitialRequestMessage</c> still carries the request URI, so
+        /// the tunnel is opened to the target rather than to the proxy.
+        /// </summary>
+        private static HttpMessageHandler CreateSocks5Handler()
+        {
+            if (!CommonUtility.GetProxyEndpoint(GetOptions().ProxyServer).HasValue)
+            {
+                throw new InvalidOperationException("ProxyApi - SOCKS5 proxy URL is not usable");
+            }
+
+            var handlerType = ResolveSocks5HandlerType();
+
+            if (handlerType is null)
+            {
+                Plugin.Instance?.Logger?.Error(
+                    "ProxyApi - SOCKS5 is not supported on this runtime (no SocketsHttpHandler); " +
+                    "the proxy setting is ignored");
+
+                return new HttpClientHandler
+                {
+                    AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+                };
+            }
+
+            var handler = (HttpMessageHandler)Activator.CreateInstance(handlerType);
+
+            var connectCallback = handlerType.GetProperty("ConnectCallback",
+                BindingFlags.Public | BindingFlags.Instance);
+
+            connectCallback?.SetValue(handler, BuildConnectCallback(connectCallback.PropertyType));
+
+            var useProxy = handlerType.GetProperty("UseProxy", BindingFlags.Public | BindingFlags.Instance);
+            useProxy?.SetValue(handler, false);
+
+            var proxy = handlerType.GetProperty("Proxy", BindingFlags.Public | BindingFlags.Instance);
+            proxy?.SetValue(handler, null);
+
+            var decompression = handlerType.GetProperty("AutomaticDecompression",
+                BindingFlags.Public | BindingFlags.Instance);
+            decompression?.SetValue(handler, DecompressionMethods.GZip | DecompressionMethods.Deflate);
+
+            Plugin.Instance?.Logger?.Info("ProxyApi - SOCKS5 proxy tunnel enabled");
+
+            return handler;
+        }
+
+        /// <summary>
+        /// Finds <c>System.Net.Http.SocketsHttpHandler</c> in the loaded System.Net.Http assembly.
+        /// It is looked up through <see cref="HttpClient"/>'s assembly rather than by name so that
+        /// a single-file or trimmed host still resolves it.
+        /// </summary>
+        private static Type ResolveSocks5HandlerType()
+        {
+            try
+            {
+                var type = typeof(HttpClient).Assembly.GetType("System.Net.Http.SocketsHttpHandler");
+
+                if (type != null && typeof(HttpMessageHandler).IsAssignableFrom(type)) return type;
+
+                return null;
+            }
+            catch (Exception e)
+            {
+                Plugin.Instance?.Logger?.Debug("ProxyApi - SOCKS5 handler lookup failed" +
+                                               Environment.NewLine + e);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Builds a delegate of the callback's own <c>Func&lt;SocketsHttpConnectionContext,
+        /// CancellationToken, ValueTask&lt;Stream&gt;&gt;</c> shape that forwards to
+        /// <see cref="Socks5ConnectAsync"/>. The delegate type is created at runtime, so the
+        /// expression tree is the only way to produce one without a compile-time reference.
+        /// </summary>
+        private static object BuildConnectCallback(Type callbackType)
+        {
+            var arguments = callbackType.GetGenericArguments();
+            var contextType = arguments[0];
+            var cancellationTokenType = arguments[1];
+
+            var method = typeof(ProxyApi).GetMethod(nameof(Socks5ConnectAsync),
+                BindingFlags.NonPublic | BindingFlags.Static);
+
+            var context = Expression.Parameter(contextType, "context");
+            var cancellationToken = Expression.Parameter(cancellationTokenType, "cancellationToken");
+
+            var call = Expression.Call(method,
+                Expression.Convert(context, typeof(object)),
+                Expression.Convert(cancellationToken, typeof(CancellationToken)));
+
+            // The method returns Task<Stream> while the callback must return ValueTask<Stream>.
+            // ValueTask<T> declares no conversion operator, so the wrapper is built through its
+            // Task<T> constructor; that is the only shape that works on every runtime that has
+            // SocketsHttpHandler. A runtime that exposes neither cannot host the tunnel at all, so
+            // it is reported instead of silently producing a handler that fails on first use.
+            var valueTaskType = arguments[2];
+            var fromTask = valueTaskType.GetConstructor(new[] { typeof(Task<Stream>) });
+
+            if (fromTask is null)
+            {
+                throw new InvalidOperationException(
+                    "ProxyApi - this runtime exposes no ValueTask<Stream>(Task<Stream>) constructor; " +
+                    "SOCKS5 cannot be wired up");
+            }
+
+            Expression body = Expression.New(fromTask, call);
+
+            return Expression.Lambda(callbackType, body, context, cancellationToken).Compile();
+        }
+
+        /// <summary>
+        /// Opens the SOCKS5 tunnel for one connection. The target comes from the request URI on
+        /// the context, because <c>DnsEndPoint</c> is only reliable with the proxy disabled.
+        /// </summary>
+        private static async Task<Stream> Socks5ConnectAsync(object context, CancellationToken cancellationToken)
+        {
+            var endpoint = CommonUtility.GetProxyEndpoint(GetOptions().ProxyServer);
+
+            if (!endpoint.HasValue)
+            {
+                throw new InvalidOperationException("ProxyApi - SOCKS5 proxy URL is not usable");
+            }
+
+            var requestUri = ResolveRequestUri(context);
+
+            if (requestUri is null)
+            {
+                throw new InvalidOperationException("ProxyApi - SOCKS5 tunnel has no request URI");
+            }
+
+            return await Socks5Client.ConnectAsync(endpoint.Value, requestUri.Host, requestUri.Port,
+                    OpenProxyConnectionAsync, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        /// <summary>Reads the request URI off the connection context.</summary>
+        private static Uri ResolveRequestUri(object context)
+        {
+            if (context is null) return null;
+
+            var message = context.GetType()
+                .GetProperty("InitialRequestMessage", BindingFlags.Public | BindingFlags.Instance)
+                ?.GetValue(context) as HttpRequestMessage;
+
+            return message?.RequestUri;
+        }
+
+        /// <summary>Opens the TCP connection to the proxy itself.</summary>
+        private static async Task<Stream> OpenProxyConnectionAsync(ProxyEndpoint proxy,
+            CancellationToken cancellationToken)
+        {
+            var client = new TcpClient();
+
+            try
+            {
+                await client.ConnectAsync(proxy.Host, proxy.Port).ConfigureAwait(false);
+
+                return client.GetStream();
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
         }
 
         // Credentials are part of the identity but must not be readable from the key.

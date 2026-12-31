@@ -21,6 +21,13 @@ namespace StrmAssistant.Options
         [Required]
         public bool EnableSkipDb { get; set; } = false;
 
+        [DisplayName("SkipDB 优先级")]
+        [Description("数值越小越先查询。IntroDb 两个源固定为 1 和 2，本项默认为 3，即保持在原有位置。" +
+                     "调整它与 TheOtherDB 优先级可以改变两个可选源的先后。默认 3。")]
+        [MinValue(1), MaxValue(99)]
+        [VisibleCondition(nameof(EnableSkipDb), SimpleCondition.IsTrue)]
+        public int SkipDbPriority { get; set; } = 3;
+
         [DisplayNameL("SkipDbOptions_SkipDbApiKey_Api_Key", typeof(Resources))]
         [DescriptionL("SkipDbOptions_SkipDbApiKey_Optional_SkipDb_API_key_sent_as_X_API_Key_when_set__Reading_is_public_and_needs_no_key__Default_is_EMPTY_", typeof(Resources))]
         [VisibleCondition(nameof(EnableSkipDb), SimpleCondition.IsTrue)]

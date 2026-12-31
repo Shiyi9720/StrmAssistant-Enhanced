@@ -19,6 +19,8 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "ResumePositionMath", ResumePositionMathTests.Run);
             RunGroup(runner, "SourceBackoff", SourceBackoffTests.Run);
             RunGroup(runner, "SkipDbParser", SkipDbParserTests.Run);
+            RunGroup(runner, "TodbParser", TodbParserTests.Run);
+            RunGroup(runner, "IntroSourceChain", IntroSourceChainTests.Run);
             RunGroup(runner, "DvP7Api", DvP7Tests.Run);
             RunGroup(runner, "SourceBackoffHttp", SourceBackoffHttpTests.Run);
             RunGroup(runner, "DvP7DetectAsync", DvP7DetectTests.Run);
@@ -55,6 +57,9 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "PluginVersionText", PluginVersionTextTests.Run);
             RunGroup(runner, "ModAvailability", ModAvailabilityTests.Run);
             RunGroup(runner, "J16ProxyContentType", J16ProxyContentTypeTests.Run);
+            RunGroup(runner, "Socks5", Socks5Tests.Run);
+            RunGroup(runner, "Socks5EndToEnd", Socks5EndToEndTests.Run);
+            RunGroup(runner, "BlackBar", BlackBarTests.Run);
             RunGroup(runner, "QueueDispatch", QueueDispatchTests.Run);
             RunGroup(runner, "WorkerStopSignal", WorkerStopSignalTests.Run);
             RunGroup(runner, "CustomFfprobeIntegrity", CustomFfprobeIntegrityTests.Run);

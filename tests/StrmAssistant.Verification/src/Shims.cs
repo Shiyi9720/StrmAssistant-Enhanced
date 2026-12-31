@@ -27,6 +27,9 @@ namespace MediaBrowser.Model.Logging
     {
         void Info(string m, params object[] a);
         void Debug(string m, params object[] a);
+        void Warn(string m, params object[] a);
+        void Error(string m, params object[] a);
+        void ErrorException(string m, Exception e);
     }
 }
 
@@ -197,6 +200,21 @@ namespace StrmAssistant.Verification
         public void Debug(string m, params object[] a)
         {
             Console.WriteLine("      [{0}/DEBUG] {1}", _area, Format(m, a));
+        }
+
+        public void Warn(string m, params object[] a)
+        {
+            Console.WriteLine("      [{0}/WARN] {1}", _area, Format(m, a));
+        }
+
+        public void Error(string m, params object[] a)
+        {
+            Console.WriteLine("      [{0}/ERROR] {1}", _area, Format(m, a));
+        }
+
+        public void ErrorException(string m, Exception e)
+        {
+            Console.WriteLine("      [{0}/ERROR] {1}: {2}", _area, m, e?.Message);
         }
 
         private static string Format(string message, object[] args)

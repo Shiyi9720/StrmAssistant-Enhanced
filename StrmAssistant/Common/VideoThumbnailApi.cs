@@ -216,11 +216,13 @@ namespace StrmAssistant.Common
             var maxHeight = options.ScreenshotMaxHeight;
             var cropUltraWide = options.CropUltraWideScreenshots;
             var cropPortrait = options.CropPortraitScreenshots;
+            var cropBlackBars = options.CropBlackBars;
 
             await ReExtractDolbyVisionProfile5Async(item, mediaSource, chapters, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (quality <= 0 && maxWidth <= 0 && maxHeight <= 0 && !cropUltraWide && !cropPortrait) return;
+            if (quality <= 0 && maxWidth <= 0 && maxHeight <= 0 && !cropUltraWide && !cropPortrait &&
+                !cropBlackBars) return;
 
             if (_imageProcessor is null)
             {
@@ -246,6 +248,23 @@ namespace StrmAssistant.Common
                 {
                     index++;
                     continue;
+                }
+
+                // ORDER: black bars are removed first, the aspect correction second.
+                //
+                // The two steps answer different questions. The bar crop removes letterbox and
+                // pillarbox bars, i.e. rows and columns that carry no picture at all, so the
+                // remaining rectangle is the real picture area. The 16:9 / 2:3 correction then
+                // trims that picture area to the aspect ratio the web UI expects.
+                //
+                // Running them the other way round would be wrong: the aspect correction centres
+                // its crop on the full frame, so it would measure an aspect ratio that still
+                // includes the bars and could cut into the picture when the bars are removed
+                // afterwards. With the bars gone first, the aspect correction sees the true
+                // picture and trims only its sides (or top and bottom).
+                if (cropBlackBars)
+                {
+                    await CropBlackBarsAsync(item, imagePath, image, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (cropUltraWide || cropPortrait)
@@ -525,8 +544,166 @@ namespace StrmAssistant.Common
         }
 
         /// <summary>
+        /// Detects and removes letterbox and pillarbox bars from one chapter image.
+        ///
+        /// The detection itself is pure (<see cref="BlackBarDetector"/>); this method only obtains
+        /// the pixels and applies the resulting crop. It runs BEFORE the 16:9 / 2:3 aspect
+        /// correction, so that the aspect correction measures the real picture instead of a frame
+        /// that still carries bars.
+        ///
+        /// Emby exposes no API that hands out decoded pixels, and the plugin must not depend on an
+        /// external process, so the image is re-encoded to BMP through the server's own image
+        /// processor and decoded here in-process. The output is verified to really be a BMP
+        /// before it is decoded: a server whose encoder cannot emit BMP answers with another
+        /// format instead, and feeding those bytes to the BMP decoder would be wrong. In that
+        /// case the step is skipped with a warning and the image is left untouched.
+        /// </summary>
+        private async Task CropBlackBarsAsync(Video item, string imagePath, ItemImageInfo image,
+            CancellationToken cancellationToken)
+        {
+            if (_imageProcessor is null)
+            {
+                _logger?.Warn("ScreenshotBlackBar - Image processor is unavailable");
+                return;
+            }
+
+            var options = Plugin.Instance.GetPluginOptions().MediaInfoExtractOptions;
+
+            try
+            {
+                var pixels = await ReadLuminanceAsync(item, imagePath, image, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (pixels is null)
+                {
+                    _logger?.Debug("ScreenshotBlackBar - Skipped, no usable pixel data: " + imagePath);
+                    return;
+                }
+
+                var crop = BlackBarDetector.Detect(pixels, new BlackBarOptions
+                {
+                    MaxMeanLuminance = options.BlackBarMaxMeanLuminance,
+                    MaxVariance = options.BlackBarMaxVariance,
+                    MinDarkPixelPercent = options.BlackBarMinDarkPixelPercent,
+                    MinContentPercent = options.BlackBarMinContentPercent,
+                    DetectPillarbox = options.CropBlackBarsPillarbox
+                });
+
+                if (!crop.HasBars)
+                {
+                    _logger?.Debug("ScreenshotBlackBar - No bars detected: " + imagePath);
+                    return;
+                }
+
+                var encoderPath = FfmpegApi.GetEncoderPath(_ffmpegManager);
+
+                if (string.IsNullOrEmpty(encoderPath))
+                {
+                    _logger?.Warn("ScreenshotBlackBar - No encoder available: " + imagePath);
+                    return;
+                }
+
+                var tempPath = imagePath + ".blackbar.jpg";
+
+                try
+                {
+                    var filter = crop.ToCropFilter();
+                    var arguments = $"-hide_banner -loglevel error -nostdin -i \"{imagePath}\" " +
+                                    $"-vf \"{filter}\" -q:v 2 -y \"{tempPath}\"";
+
+                    var success = await FfmpegApi
+                        .RunAsync(_ffmpegManager, encoderPath, arguments, "ScreenshotBlackBar", 60000,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (!success || !File.Exists(tempPath))
+                    {
+                        _logger?.Warn("ScreenshotBlackBar - Failed: " + imagePath);
+                        return;
+                    }
+
+                    File.Copy(tempPath, imagePath, true);
+                    image.Reset(_fileSystem.GetFileSystemInfo(imagePath));
+
+                    _logger?.Info($"ScreenshotBlackBar - {filter} " +
+                                  $"(top {crop.Top}, bottom {crop.Bottom}, left {crop.Left}, " +
+                                  $"right {crop.Right}): {imagePath}");
+                }
+                finally
+                {
+                    try
+                    {
+                        if (File.Exists(tempPath)) File.Delete(tempPath);
+                    }
+                    catch (Exception e)
+                    {
+                        _logger?.Debug("ScreenshotBlackBar - Failed to delete temporary file" +
+                                       Environment.NewLine + e);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                _logger?.ErrorException("ScreenshotBlackBar - Failed: " + imagePath, e);
+            }
+        }
+
+        /// <summary>
+        /// Returns the luminance plane of an image, or null when the server cannot provide one in
+        /// a format this plugin can decode in-process.
+        /// </summary>
+        private async Task<LuminanceImage> ReadLuminanceAsync(Video item, string imagePath,
+            ItemImageInfo image, CancellationToken cancellationToken)
+        {
+            using var buffer = new MemoryStream();
+
+            var processingOptions = new ImageProcessingOptions
+            {
+                ItemId = item.InternalId,
+                Item = item,
+                Image = image,
+                // BMP is uncompressed, so it is the one format that needs no decompressor here.
+                SupportedOutputFormats = new[] { ImageFormat.Bmp },
+                // A quality below 90 with no resize options keeps the server from short-circuiting
+                // to "the original file is already fine", which would hand back the source JPEG.
+                Quality = 80
+            };
+
+            await _imageProcessor.ProcessImage(processingOptions, buffer, cancellationToken)
+                .ConfigureAwait(false);
+
+            var bytes = buffer.ToArray();
+
+            var decoded = BmpDecoder.Decode(bytes);
+
+            if (decoded is null)
+            {
+                _logger?.Warn("ScreenshotBlackBar - The server did not return a BMP (" +
+                              DescribeSignature(bytes) + "); black bar detection is skipped");
+            }
+
+            return decoded;
+        }
+
+        /// <summary>Names the leading bytes of a buffer, so a wrong format is visible in the log.</summary>
+        private static string DescribeSignature(byte[] bytes)
+        {
+            if (bytes is null || bytes.Length < 4) return "empty response";
+
+            return "starts with " + bytes[0].ToString("x2") + " " + bytes[1].ToString("x2") + " " +
+                   bytes[2].ToString("x2") + " " + bytes[3].ToString("x2");
+        }
+
+        /// <summary>
         /// Crops ultra wide screenshots to 16:9 and vertical screenshots to 2:3 so that the
         /// chapter images follow the poster frame used by the web UI.
+        ///
+        /// This runs AFTER <see cref="CropBlackBarsAsync"/>, so the size it reads is the picture
+        /// area with the bars already removed.
         /// </summary>
         private void CropImage(string imagePath, ItemImageInfo image, bool cropUltraWide, bool cropPortrait)
         {

@@ -196,6 +196,9 @@ namespace StrmAssistant.Options
         [DisplayNameL("SkipDbOptions_EditorTitle_SkipDb", typeof(Resources))]
         public SkipDbOptions SkipDbOptions { get; set; } = new SkipDbOptions();
 
+        [DisplayName("TheOtherDB")]
+        public TodbOptions TodbOptions { get; set; } = new TodbOptions();
+
         [Browsable(false)]
         public IEnumerable<EditorSelectOption> LibraryList { get; set; }
 
