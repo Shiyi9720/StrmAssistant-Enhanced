@@ -158,9 +158,10 @@ namespace StrmAssistant.Options
         public bool CropPortraitScreenshots { get; set; } = false;
 
         [DisplayName("自动裁剪黑边")]
-        [Description("检测截图与 BIF 缩略图里的上下黑边（letterbox）与左右黑边（pillarbox）并裁掉。" +
-                     "由插件自行按行/列亮度判定，不依赖 ffmpeg cropdetect，也不启动外部进程。" +
-                     "裁剪在 16:9 / 2:3 比例校正之前执行。默认关闭。")]
+        [Description("检测章节截图里的上下黑边（letterbox）与左右黑边（pillarbox）并裁掉。" +
+                     "由插件自行按行/列亮度判定，不依赖 ffmpeg cropdetect。" +
+                     "裁剪在 16:9 / 2:3 比例校正之前执行。" +
+                     "BIF 缩略图容器由 Emby 直接写入，插件无法逐帧处理，不在裁剪范围内。默认关闭。")]
         public bool CropBlackBars { get; set; } = false;
 
         [DisplayName("黑边检测：同时处理左右黑边")]

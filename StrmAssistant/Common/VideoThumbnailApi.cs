@@ -551,19 +551,17 @@ namespace StrmAssistant.Common
         /// correction, so that the aspect correction measures the real picture instead of a frame
         /// that still carries bars.
         ///
-        /// Emby exposes no API that hands out decoded pixels, and the plugin must not depend on an
-        /// external process, so the image is re-encoded to BMP through the server's own image
-        /// processor and decoded here in-process. The output is verified to really be a BMP
-        /// before it is decoded: a server whose encoder cannot emit BMP answers with another
-        /// format instead, and feeding those bytes to the BMP decoder would be wrong. In that
-        /// case the step is skipped with a warning and the image is left untouched.
+        /// The pixels come from a raw luminance frame produced by the encoder (see
+        /// <see cref="ReadLuminanceAsync"/>). When no pixel data can be obtained, or when the crop
+        /// cannot be applied, the image is left exactly as it was and a Chinese log line records
+        /// why; the surrounding task never fails because of this step.
         /// </summary>
         private async Task CropBlackBarsAsync(Video item, string imagePath, ItemImageInfo image,
             CancellationToken cancellationToken)
         {
             if (_imageProcessor is null)
             {
-                _logger?.Warn("ScreenshotBlackBar - Image processor is unavailable");
+                _logger?.Warn("ScreenshotBlackBar - 图像处理器不可用");
                 return;
             }
 
@@ -576,7 +574,7 @@ namespace StrmAssistant.Common
 
                 if (pixels is null)
                 {
-                    _logger?.Debug("ScreenshotBlackBar - Skipped, no usable pixel data: " + imagePath);
+                    _logger?.Debug("ScreenshotBlackBar - 没有可用的像素数据，已跳过: " + imagePath);
                     return;
                 }
 
@@ -591,7 +589,7 @@ namespace StrmAssistant.Common
 
                 if (!crop.HasBars)
                 {
-                    _logger?.Debug("ScreenshotBlackBar - No bars detected: " + imagePath);
+                    _logger?.Debug("ScreenshotBlackBar - 未检测到黑边: " + imagePath);
                     return;
                 }
 
@@ -599,7 +597,7 @@ namespace StrmAssistant.Common
 
                 if (string.IsNullOrEmpty(encoderPath))
                 {
-                    _logger?.Warn("ScreenshotBlackBar - No encoder available: " + imagePath);
+                    _logger?.Warn("ScreenshotBlackBar - 没有可用的编码器: " + imagePath);
                     return;
                 }
 
@@ -618,7 +616,7 @@ namespace StrmAssistant.Common
 
                     if (!success || !File.Exists(tempPath))
                     {
-                        _logger?.Warn("ScreenshotBlackBar - Failed: " + imagePath);
+                        _logger?.Warn("ScreenshotBlackBar - 裁剪失败，原图保持不变: " + imagePath);
                         return;
                     }
 
@@ -626,8 +624,7 @@ namespace StrmAssistant.Common
                     image.Reset(_fileSystem.GetFileSystemInfo(imagePath));
 
                     _logger?.Info($"ScreenshotBlackBar - {filter} " +
-                                  $"(top {crop.Top}, bottom {crop.Bottom}, left {crop.Left}, " +
-                                  $"right {crop.Right}): {imagePath}");
+                                  $"(上 {crop.Top}，下 {crop.Bottom}，左 {crop.Left}，右 {crop.Right}): {imagePath}");
                 }
                 finally
                 {
@@ -637,8 +634,7 @@ namespace StrmAssistant.Common
                     }
                     catch (Exception e)
                     {
-                        _logger?.Debug("ScreenshotBlackBar - Failed to delete temporary file" +
-                                       Environment.NewLine + e);
+                        _logger?.Debug("ScreenshotBlackBar - 删除临时文件失败" + Environment.NewLine + e);
                     }
                 }
             }
@@ -648,54 +644,89 @@ namespace StrmAssistant.Common
             }
             catch (Exception e)
             {
-                _logger?.ErrorException("ScreenshotBlackBar - Failed: " + imagePath, e);
+                _logger?.ErrorException("ScreenshotBlackBar - 处理失败，原图保持不变: " + imagePath, e);
             }
         }
 
         /// <summary>
-        /// Returns the luminance plane of an image, or null when the server cannot provide one in
-        /// a format this plugin can decode in-process.
+        /// Returns the luminance plane of an image, or null when no decoder could provide one.
+        ///
+        /// Emby exposes no API that hands out decoded pixels, so the pixels come from the encoder
+        /// the server already uses for every other step of this pipeline. The server's own image
+        /// processor cannot be asked for a format this plugin can decode in-process: its Skia
+        /// encoder only declares Webp/Jpg/Png, so a BMP request is answered with another format,
+        /// and a JPEG or PNG would need a full decompressor inside the plugin.
+        ///
+        /// ffmpeg is therefore asked for a raw single channel frame, which is exactly the luminance
+        /// plane the detector works on and needs no decoder at all. The size comes from the image
+        /// processor so the raw bytes can be validated against the frame it belongs to; a short or
+        /// oversized buffer is refused rather than read as a picture.
         /// </summary>
         private async Task<LuminanceImage> ReadLuminanceAsync(Video item, string imagePath,
             ItemImageInfo image, CancellationToken cancellationToken)
         {
-            using var buffer = new MemoryStream();
+            var encoderPath = FfmpegApi.GetEncoderPath(_ffmpegManager);
 
-            var processingOptions = new ImageProcessingOptions
+            if (string.IsNullOrEmpty(encoderPath))
             {
-                ItemId = item.InternalId,
-                Item = item,
-                Image = image,
-                // BMP is uncompressed, so it is the one format that needs no decompressor here.
-                SupportedOutputFormats = new[] { ImageFormat.Bmp },
-                // A quality below 90 with no resize options keeps the server from short-circuiting
-                // to "the original file is already fine", which would hand back the source JPEG.
-                Quality = 80
-            };
-
-            await _imageProcessor.ProcessImage(processingOptions, buffer, cancellationToken)
-                .ConfigureAwait(false);
-
-            var bytes = buffer.ToArray();
-
-            var decoded = BmpDecoder.Decode(bytes);
-
-            if (decoded is null)
-            {
-                _logger?.Warn("ScreenshotBlackBar - The server did not return a BMP (" +
-                              DescribeSignature(bytes) + "); black bar detection is skipped");
+                _logger?.Warn("ScreenshotBlackBar - 没有可用的编码器，无法读取像素: " + imagePath);
+                return null;
             }
 
-            return decoded;
-        }
+            var size = _imageProcessor.GetImageSize(imagePath);
+            var width = (int)Math.Round(size.Width);
+            var height = (int)Math.Round(size.Height);
 
-        /// <summary>Names the leading bytes of a buffer, so a wrong format is visible in the log.</summary>
-        private static string DescribeSignature(byte[] bytes)
-        {
-            if (bytes is null || bytes.Length < 4) return "empty response";
+            if (width <= 0 || height <= 0)
+            {
+                _logger?.Warn("ScreenshotBlackBar - 无法取得图片尺寸: " + imagePath);
+                return null;
+            }
 
-            return "starts with " + bytes[0].ToString("x2") + " " + bytes[1].ToString("x2") + " " +
-                   bytes[2].ToString("x2") + " " + bytes[3].ToString("x2");
+            var expected = (long)width * height;
+
+            // A single raw frame in one temporary file; the arguments carry no user data beyond the
+            // image path, which is already logged.
+            var rawPath = imagePath + ".blackbar.gray";
+
+            try
+            {
+                var arguments = $"-hide_banner -loglevel error -nostdin -i \"{imagePath}\" " +
+                                $"-frames:v 1 -vf \"format=gray\" -f rawvideo -pix_fmt gray -y \"{rawPath}\"";
+
+                var success = await FfmpegApi
+                    .RunAsync(_ffmpegManager, encoderPath, arguments, "ScreenshotBlackBarPixels", 60000,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!success || !File.Exists(rawPath))
+                {
+                    _logger?.Warn("ScreenshotBlackBar - 读取像素失败: " + imagePath);
+                    return null;
+                }
+
+                var bytes = File.ReadAllBytes(rawPath);
+
+                if (bytes.Length != expected)
+                {
+                    _logger?.Warn($"ScreenshotBlackBar - 像素数量不符（期望 {expected}，实际 {bytes.Length}）: " +
+                                  imagePath);
+                    return null;
+                }
+
+                return new LuminanceImage(bytes, width, height, width);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(rawPath)) File.Delete(rawPath);
+                }
+                catch (Exception e)
+                {
+                    _logger?.Debug("ScreenshotBlackBar - 删除临时像素文件失败" + Environment.NewLine + e);
+                }
+            }
         }
 
         /// <summary>

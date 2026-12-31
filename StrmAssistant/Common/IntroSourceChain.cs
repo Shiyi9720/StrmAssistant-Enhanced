@@ -141,6 +141,9 @@ namespace StrmAssistant.Common
         /// continues with the next one. A source that returns null could not be reached at all
         /// (timeout, 5xx, open circuit) and contributes nothing.
         ///
+        /// <paramref name="onFallback"/> is told about every source the chain moves past, so a
+        /// caller can record why; it is optional and never influences the result.
+        ///
         /// When nothing was found, <see cref="SourceChainResult{T}.NegativeEntry"/> carries the
         /// entry that may be cached, or null when no negative entry may be written. The two rules
         /// that suppress it are the ones the chain has always followed:
@@ -150,7 +153,8 @@ namespace StrmAssistant.Common
         ///     whole cache window even though it may well have the data.
         /// </summary>
         public static async Task<SourceChainResult<T>> RunAsync<T>(IReadOnlyList<IntroSegmentSource> order,
-            Func<IntroSegmentSource, Task<T>> ask, Func<T, bool> hasSegment, Func<T[], T> merge)
+            Func<IntroSegmentSource, Task<T>> ask, Func<T, bool> hasSegment, Func<T[], T> merge,
+            Action<IntroSegmentSource, T, bool> onFallback = null)
             where T : class
         {
             var result = new SourceChainResult<T>();
@@ -170,12 +174,22 @@ namespace StrmAssistant.Common
                 {
                     if (i == 0) firstFailed = true;
                     if (IsOptional(source)) optionalFailed = true;
+
+                    // A source that could not be reached is reported before the chain moves on.
+                    if (i < order.Count - 1) onFallback?.Invoke(source, answer, false);
+
                     continue;
                 }
 
                 answers.Add(answer);
 
-                if (hasSegment is null || !hasSegment(answer)) continue;
+                if (hasSegment is null || !hasSegment(answer))
+                {
+                    // The source answered but carried nothing usable; the chain moves on.
+                    if (i < order.Count - 1) onFallback?.Invoke(source, answer, false);
+
+                    continue;
+                }
 
                 result.Found = true;
                 result.Entry = merge != null ? merge(answers.ToArray()) : answer;

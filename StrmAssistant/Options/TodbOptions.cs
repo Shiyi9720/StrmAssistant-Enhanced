@@ -1,6 +1,7 @@
 using Emby.Web.GenericEdit;
 using MediaBrowser.Model.Attributes;
 using StrmAssistant.Properties;
+using System.ComponentModel;
 
 namespace StrmAssistant.Options
 {

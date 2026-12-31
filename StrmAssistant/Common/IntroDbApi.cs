@@ -262,7 +262,7 @@ namespace StrmAssistant.Common
 
                 if (entry is null || !entry.Found || !entry.HasOutro())
                 {
-                    _logger?.Debug("IntroDb - No movie credits: " + (imdbId ?? "tmdb:" + tmdbId) + " - " +
+                    _logger?.Debug("IntroDb - 没有影片片尾数据: " + (imdbId ?? "tmdb:" + tmdbId) + " - " +
                                    movie.Name);
                     return false;
                 }
@@ -320,7 +320,7 @@ namespace StrmAssistant.Common
 
                 PersistIfNeeded(true);
 
-                _logger?.Info("IntroDb - Movie credits recorded: " + movie.Name + " (" +
+                _logger?.Info("IntroDb - 已记录影片片尾: " + movie.Name + " (" +
                               (imdbId ?? "tmdb:" + tmdbId) + ") " +
                               TimeSpan.FromTicks(startTicks).ToString(@"hh\:mm\:ss\.fff") + " - " +
                               TimeSpan.FromTicks(endTicks).ToString(@"hh\:mm\:ss\.fff"));
@@ -560,10 +560,32 @@ namespace StrmAssistant.Common
                     source => RequestSourceAsync(ToSegmentSource(source), imdbId, tmdbId, season, episode,
                         isMovie, durationSeconds, cancellationToken),
                     entry => entry.HasAnySegment(),
-                    MergeByPrecedence)
+                    MergeByPrecedence,
+                    onFallback: (source, answer, isLast) => LogFallback(source, answer, isLast))
                 .ConfigureAwait(false);
 
             return result.Found ? result.Entry : result.NegativeEntry;
+        }
+
+        /// <summary>
+        /// Records why the chain moved on to the next source. A source that answered but had no
+        /// usable segment, and one that could not be reached at all, are different situations and
+        /// are logged differently so a scan can be read after the fact.
+        /// </summary>
+        private void LogFallback(IntroSegmentSource source, object answer, bool isLast)
+        {
+            var name = ToSegmentSource(source);
+
+            if (isLast) return;
+
+            if (answer is null)
+            {
+                _logger?.Debug("IntroDb - 数据源 " + name + " 无法访问，继续尝试下一个源");
+            }
+            else
+            {
+                _logger?.Debug("IntroDb - 数据源 " + name + " 没有可用片段，继续尝试下一个源");
+            }
         }
 
         private static SegmentSource ToSegmentSource(IntroSegmentSource source)

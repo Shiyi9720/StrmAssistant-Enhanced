@@ -1900,7 +1900,9 @@ namespace StrmAssistant
 
             if (network.EnableProxyServer)
             {
-                LogOption("ProxyServer", network.ProxyServer);
+                // The credentials are masked: the option log is written verbatim, so a proxy URL
+                // carrying a user name and secret would otherwise put the secret in the log.
+                LogOption("ProxyServer", CommonUtility.MaskProxyUrl(network.ProxyServer));
                 LogOption("ProxyMode", network.ProxyMode);
 
                 if (network.ProxyMode == ProxyModeOption.Whitelist)

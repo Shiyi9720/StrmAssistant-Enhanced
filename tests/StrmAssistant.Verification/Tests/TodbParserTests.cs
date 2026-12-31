@@ -37,6 +37,8 @@ namespace StrmAssistant.Verification
             ChineseTitlesAndEscaping(runner);
             RealResponseShapes(runner);
             PageSizeIsClamped(runner);
+            RuntimeDistanceCannotOverflow(runner);
+            TimeUnitIsAppliedOnce(runner);
         }
 
         // ---------- request contract ----------
@@ -304,6 +306,112 @@ namespace StrmAssistant.Verification
 
         // ---------- helpers ----------
 
+        /// <summary>
+        /// Ordering only applies when a usable item duration is known. A duration that is missing
+        /// or not positive must keep the order the service returned, rather than being treated as
+        /// a very distant runtime.
+        /// </summary>
+        private static void RuntimeDistanceCannotOverflow(TestRunner runner)
+        {
+            runner.Section("T11. ordering only applies to a usable item duration");
+
+            var response = new TodbMetadataResponse
+            {
+                items = new[]
+                {
+                    new TodbVersion
+                    {
+                        version_runtime = long.MaxValue,
+                        marker = new[] { new TodbMarker { marker_type = "intro", time_start = 0, time_end = 10 } }
+                    },
+                    new TodbVersion
+                    {
+                        version_runtime = 60,
+                        marker = new[] { new TodbMarker { marker_type = "intro", time_start = 0, time_end = 20 } }
+                    }
+                }
+            };
+
+            // An extreme runtime must not make the ordering throw.
+            var extreme = new TodbParsedResult();
+            var parsed = false;
+
+            try
+            {
+                extreme = TodbParser.Parse(response, long.MaxValue);
+                parsed = true;
+            }
+            catch (Exception e)
+            {
+                runner.Check("T11 an extreme runtime does not throw", false,
+                    e.GetType().Name + ": " + e.Message);
+            }
+
+            runner.Check("T11 the parse completes", parsed);
+
+            if (parsed)
+            {
+                runner.Check("T11 a usable segment is still found", extreme.HasIntro());
+                // The 60 s runtime is nearer to long.MaxValue than long.MaxValue itself is not
+                // applicable here, so the first version matches exactly and wins.
+                runner.EqualLong("T11 the exactly matching runtime wins", 10000, extreme.IntroEndMs);
+            }
+
+            // A duration that is not positive keeps the order the service returned.
+            var negative = TodbParser.Parse(response, long.MinValue + 1);
+            runner.EqualLong("T11 a negative duration keeps the service order", 10000,
+                negative.IntroEndMs);
+
+            var zero = TodbParser.Parse(response, 0);
+            runner.EqualLong("T11 a zero duration keeps the service order", 10000, zero.IntroEndMs);
+        }
+
+        /// <summary>
+        /// TheOtherDB sends whole seconds while the marker model is in milliseconds, so the
+        /// conversion must happen exactly once. A double conversion would turn a 27 second intro
+        /// into 27 000 000 ms; no conversion at all would leave it at 27 ms.
+        /// </summary>
+        private static void TimeUnitIsAppliedOnce(TestRunner runner)
+        {
+            runner.Section("T12. seconds are converted to milliseconds exactly once");
+
+            var result = TodbParser.Parse(Version(new TodbMarker
+            {
+                marker_type = "intro",
+                time_start = 90,
+                time_end = 150
+            }), null);
+
+            runner.EqualLong("T12 a start of 90 s is 90000 ms", 90000, result.IntroStartMs);
+            runner.EqualLong("T12 an end of 150 s is 150000 ms", 150000, result.IntroEndMs);
+            runner.Check("T12 the end is not converted twice", result.IntroEndMs != 150000000);
+            runner.Check("T12 the start is not converted twice", result.IntroStartMs != 90000000);
+            runner.Check("T12 the values are not left in seconds", result.IntroEndMs != 150);
+
+            // A credits marker goes through the same conversion.
+            var credits = TodbParser.Parse(Version(new TodbMarker
+            {
+                marker_type = "credits",
+                time_start = 1200,
+                time_end = 1320
+            }), null);
+
+            runner.EqualLong("T12 a credits start of 1200 s is 1200000 ms", 1200000,
+                credits.OutroStartMs);
+            runner.EqualLong("T12 a credits end of 1320 s is 1320000 ms", 1320000, credits.OutroEndMs);
+
+            // A fractional value is rounded once, not truncated.
+            var fractional = TodbParser.Parse(Version(new TodbMarker
+            {
+                marker_type = "intro",
+                time_start = 1.5,
+                time_end = 2.5
+            }), null);
+
+            runner.EqualLong("T12 a fractional start is rounded once", 1500, fractional.IntroStartMs);
+            runner.EqualLong("T12 a fractional end is rounded once", 2500, fractional.IntroEndMs);
+        }
+
         private static TodbMetadataResponse Deserialize(string json)
         {
             return System.Text.Json.JsonSerializer.Deserialize<TodbMetadataResponse>(json,
@@ -337,6 +445,7 @@ namespace StrmAssistant.Verification
             MergeTakesEarlierPrecedence(runner);
             NegativeCachingRules(runner);
             MissingIdDropsSource(runner);
+            FallbackIsReported(runner);
         }
 
         private static void DefaultsPreserveLegacyOrder(TestRunner runner)
@@ -631,6 +740,61 @@ namespace StrmAssistant.Verification
             return IntroSourceChain.RunAsync(order, source =>
                     Task.FromResult(fails(source) ? null : new Entry()),
                 e => e.HasSegment, null).GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// Every source the chain moves past must be reported, and the two reasons must stay
+        /// distinguishable: a source that answered without a usable segment and one that could not
+        /// be reached at all. A source that produced the answer ends the run, so it is not
+        /// reported, and neither is the last source when nothing was found.
+        /// </summary>
+        private static void FallbackIsReported(TestRunner runner)
+        {
+            runner.Section("C8. moving past a source is reported with its reason");
+
+            var order = new[]
+            {
+                IntroSegmentSource.Primary, IntroSegmentSource.Secondary, IntroSegmentSource.SkipDb
+            };
+
+            // The first source could not be reached, the second answered with nothing usable, and
+            // the third produced the answer.
+            var reported = new List<string>();
+
+            var result = IntroSourceChain.RunAsync(order, source =>
+                    Task.FromResult(source == IntroSegmentSource.Secondary ? new Entry() : null),
+                e => e.HasSegment, null,
+                (source, answer, isLast) => reported.Add(source + ":" + (answer is null ? "unreachable" : "empty")))
+                .GetAwaiter().GetResult();
+
+            runner.Check("C8 the chain found nothing", !result.Found);
+            runner.EqualLong("C8 two fallbacks were reported", 2, reported.Count);
+            runner.Check("C8 an unreachable source is reported as such",
+                reported.Contains(IntroSegmentSource.Primary + ":unreachable"), string.Join(",", reported));
+            runner.Check("C8 an empty answer is reported as such",
+                reported.Contains(IntroSegmentSource.Secondary + ":empty"), string.Join(",", reported));
+            runner.Check("C8 the last source is not reported as a fallback",
+                !reported.Any(r => r.StartsWith(IntroSegmentSource.SkipDb.ToString(), StringComparison.Ordinal)));
+
+            // A source that provides the answer ends the run, so nothing is reported for it.
+            var noneReported = new List<string>();
+
+            var found = IntroSourceChain.RunAsync(
+                new[] { IntroSegmentSource.Primary, IntroSegmentSource.Secondary },
+                source => Task.FromResult(new Entry { Name = "primary", Intro = true }),
+                e => e.HasSegment, null,
+                (source, answer, isLast) => noneReported.Add(source.ToString())).GetAwaiter().GetResult();
+
+            runner.Check("C8 the answering source ends the run", found.Found);
+            runner.EqualLong("C8 no fallback is reported when the first source answers", 0,
+                noneReported.Count);
+
+            // The callback is optional: a caller that does not pass one must still work.
+            var withoutCallback = IntroSourceChain.RunAsync(
+                new[] { IntroSegmentSource.Primary },
+                source => Task.FromResult<Entry>(null), e => e.HasSegment, null).GetAwaiter().GetResult();
+
+            runner.Check("C8 the callback stays optional", !withoutCallback.Found);
         }
 
         /// <summary>Stand-in for IntroDbCacheEntry, which needs Emby to compile.</summary>

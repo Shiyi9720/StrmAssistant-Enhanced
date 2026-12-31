@@ -72,7 +72,6 @@
     <Compile Include="..\..\StrmAssistant\Common\ProxyApi.cs" Link="src\ProxyApi.cs" />
     <Compile Include="..\..\StrmAssistant\Common\Socks5Client.cs" Link="src\Socks5Client.cs" />
     <Compile Include="..\..\StrmAssistant\Common\BlackBarDetector.cs" Link="src\BlackBarDetector.cs" />
-    <Compile Include="..\..\StrmAssistant\Common\BmpDecoder.cs" Link="src\BmpDecoder.cs" />
     <Compile Include="..\..\StrmAssistant\Common\CommonUtility.cs" Link="src\CommonUtility.cs" />
     <Compile Include="..\..\StrmAssistant\Common\EmbyWebAssetLocator.cs" Link="src\EmbyWebAssetLocator.cs" />
     <Compile Include="..\..\StrmAssistant\Properties\SatelliteResourceManager.cs" Link="src\SatelliteResourceManager.cs" />

@@ -161,7 +161,7 @@ namespace StrmAssistant.Common
         {
             if (!CommonUtility.GetProxyEndpoint(GetOptions().ProxyServer).HasValue)
             {
-                throw new InvalidOperationException("ProxyApi - SOCKS5 proxy URL is not usable");
+                throw new InvalidOperationException("ProxyApi - SOCKS5 代理地址不可用");
             }
 
             var handlerType = ResolveSocks5HandlerType();
@@ -169,8 +169,7 @@ namespace StrmAssistant.Common
             if (handlerType is null)
             {
                 Plugin.Instance?.Logger?.Error(
-                    "ProxyApi - SOCKS5 is not supported on this runtime (no SocketsHttpHandler); " +
-                    "the proxy setting is ignored");
+                    "ProxyApi - 当前运行时不支持 SOCKS5（没有 SocketsHttpHandler），代理设置已被忽略");
 
                 return new HttpClientHandler
                 {
@@ -195,7 +194,7 @@ namespace StrmAssistant.Common
                 BindingFlags.Public | BindingFlags.Instance);
             decompression?.SetValue(handler, DecompressionMethods.GZip | DecompressionMethods.Deflate);
 
-            Plugin.Instance?.Logger?.Info("ProxyApi - SOCKS5 proxy tunnel enabled");
+            Plugin.Instance?.Logger?.Info("ProxyApi - SOCKS5 代理隧道已启用");
 
             return handler;
         }
@@ -217,7 +216,7 @@ namespace StrmAssistant.Common
             }
             catch (Exception e)
             {
-                Plugin.Instance?.Logger?.Debug("ProxyApi - SOCKS5 handler lookup failed" +
+                Plugin.Instance?.Logger?.Debug("ProxyApi - 查找 SOCKS5 处理器失败" +
                                                Environment.NewLine + e);
                 return null;
             }
@@ -256,8 +255,7 @@ namespace StrmAssistant.Common
             if (fromTask is null)
             {
                 throw new InvalidOperationException(
-                    "ProxyApi - this runtime exposes no ValueTask<Stream>(Task<Stream>) constructor; " +
-                    "SOCKS5 cannot be wired up");
+                    "ProxyApi - 当前运行时没有 ValueTask<Stream>(Task<Stream>) 构造函数，无法启用 SOCKS5");
             }
 
             Expression body = Expression.New(fromTask, call);
@@ -275,14 +273,14 @@ namespace StrmAssistant.Common
 
             if (!endpoint.HasValue)
             {
-                throw new InvalidOperationException("ProxyApi - SOCKS5 proxy URL is not usable");
+                throw new InvalidOperationException("ProxyApi - SOCKS5 代理地址不可用");
             }
 
             var requestUri = ResolveRequestUri(context);
 
             if (requestUri is null)
             {
-                throw new InvalidOperationException("ProxyApi - SOCKS5 tunnel has no request URI");
+                throw new InvalidOperationException("ProxyApi - SOCKS5 隧道拿不到请求地址");
             }
 
             return await Socks5Client.ConnectAsync(endpoint.Value, requestUri.Host, requestUri.Port,
@@ -302,7 +300,16 @@ namespace StrmAssistant.Common
             return message?.RequestUri;
         }
 
-        /// <summary>Opens the TCP connection to the proxy itself.</summary>
+        /// <summary>
+        /// Opens the TCP connection to the proxy itself. The connect is bounded by
+        /// <see cref="Socks5Client.HandshakeTimeout"/> because <see cref="TcpClient.ConnectAsync"/>
+        /// honours neither a token nor a timeout, so an unreachable proxy would otherwise hang
+        /// until the operating system gives up.
+        ///
+        /// The returned stream owns the <see cref="TcpClient"/>: <see cref="TcpClient.GetStream"/>
+        /// hands back a stream that does not close the socket when disposed, so without the
+        /// wrapper every tunnelled request would leak its socket.
+        /// </summary>
         private static async Task<Stream> OpenProxyConnectionAsync(ProxyEndpoint proxy,
             CancellationToken cancellationToken)
         {
@@ -310,14 +317,99 @@ namespace StrmAssistant.Common
 
             try
             {
-                await client.ConnectAsync(proxy.Host, proxy.Port).ConfigureAwait(false);
+                using var connectSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                connectSource.CancelAfter(Socks5Client.HandshakeTimeout);
 
-                return client.GetStream();
+                var connect = client.ConnectAsync(proxy.Host, proxy.Port);
+
+                var completed = await Task.WhenAny(connect, Task.Delay(Timeout.Infinite, connectSource.Token))
+                    .ConfigureAwait(false);
+
+                if (completed != connect)
+                {
+                    // CancellationToken does not interrupt the in-flight connect, so the attempt is
+                    // abandoned; the socket is disposed below, which closes it.
+                    throw cancellationToken.IsCancellationRequested
+                        ? new OperationCanceledException(cancellationToken)
+                        : (Exception)new TimeoutException("Socks5 - 连接代理 " + proxy.Host + ":" + proxy.Port +
+                                                          " 超时");
+                }
+
+                // Surfaces a connect failure (refused, unreachable, unresolvable) before the
+                // handshake starts.
+                await connect.ConfigureAwait(false);
+
+                return new TcpClientStream(client);
             }
             catch
             {
                 client.Dispose();
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// A stream that closes the owning <see cref="TcpClient"/> with itself, so a tunnelled
+        /// connection releases its socket when the HTTP stack disposes the stream.
+        /// </summary>
+        private sealed class TcpClientStream : Stream
+        {
+            private readonly TcpClient _client;
+            private readonly NetworkStream _inner;
+            private bool _disposed;
+
+            public TcpClientStream(TcpClient client)
+            {
+                _client = client;
+                _inner = client.GetStream();
+            }
+
+            public override bool CanRead => _inner.CanRead;
+            public override bool CanSeek => false;
+            public override bool CanWrite => _inner.CanWrite;
+            public override long Length => throw new NotSupportedException();
+
+            public override long Position
+            {
+                get => throw new NotSupportedException();
+                set => throw new NotSupportedException();
+            }
+
+            public override void Flush() => _inner.Flush();
+            public override Task FlushAsync(CancellationToken cancellationToken) =>
+                _inner.FlushAsync(cancellationToken);
+
+            public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count,
+                CancellationToken cancellationToken) => _inner.ReadAsync(buffer, offset, count, cancellationToken);
+
+            public override void Write(byte[] buffer, int offset, int count) =>
+                _inner.Write(buffer, offset, count);
+
+            public override Task WriteAsync(byte[] buffer, int offset, int count,
+                CancellationToken cancellationToken) => _inner.WriteAsync(buffer, offset, count, cancellationToken);
+
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            protected override void Dispose(bool disposing)
+            {
+                if (!_disposed && disposing)
+                {
+                    _disposed = true;
+
+                    try
+                    {
+                        _inner.Dispose();
+                    }
+                    finally
+                    {
+                        _client.Dispose();
+                    }
+                }
+
+                base.Dispose(disposing);
             }
         }
 
@@ -355,7 +447,7 @@ namespace StrmAssistant.Common
                 catch (Exception e)
                 {
                     // expected: best effort; the handler is collected with the client.
-                    Plugin.Instance?.Logger?.Debug("ProxyApi - Failed to dispose retired client" +
+                    Plugin.Instance?.Logger?.Debug("ProxyApi - 释放已退役的客户端失败" +
                                                    Environment.NewLine + e);
                 }
             });

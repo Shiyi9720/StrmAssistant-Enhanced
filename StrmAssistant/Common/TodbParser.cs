@@ -260,15 +260,19 @@ namespace StrmAssistant.Common
             if (!durationSeconds.HasValue || durationSeconds.Value <= 0) return usable;
 
             // A stable order: the difference to the known duration first, the original index as
-            // the tie breaker, so equal candidates keep the order the service returned.
+            // the tie breaker, so equal candidates keep the order the service returned. The
+            // distance is taken in unsigned arithmetic on the decimal value, because the absolute
+            // value of a long difference overflows when the two sides are far apart.
+            var duration = (decimal)durationSeconds.Value;
+
             return usable
                 .Select((version, index) => new
                 {
                     Version = version,
                     Index = index,
                     Distance = version.version_runtime.HasValue && version.version_runtime.Value > 0
-                        ? Math.Abs(version.version_runtime.Value - durationSeconds.Value)
-                        : long.MaxValue
+                        ? Math.Abs(version.version_runtime.Value - duration)
+                        : decimal.MaxValue
                 })
                 .OrderBy(entry => entry.Distance)
                 .ThenBy(entry => entry.Index)

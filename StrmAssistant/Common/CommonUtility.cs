@@ -57,9 +57,38 @@ namespace StrmAssistant.Common
                 return endpoint.Port > 0 && endpoint.Port <= 65535;
             }
 
-            Plugin.Instance?.Logger?.Debug("CommonUtility - Invalid proxy URL: " + proxyUrl);
+            // The rejected text is logged with its credentials masked: a mistyped proxy URL is
+            // exactly the case where a secret ends up in the log.
+            Plugin.Instance?.Logger?.Debug("CommonUtility - 代理地址无效: " + MaskProxyUrl(proxyUrl));
 
             return false;
+        }
+
+        /// <summary>
+        /// Renders a proxy URL without its credentials, so it can be written to a log. Anything
+        /// before the last '@' is user info and is replaced by a fixed placeholder; when the text
+        /// cannot be parsed at all, only the scheme and host part is kept and the rest dropped.
+        /// </summary>
+        public static string MaskProxyUrl(string proxyUrl)
+        {
+            if (string.IsNullOrWhiteSpace(proxyUrl)) return "EMPTY";
+
+            var text = proxyUrl.Trim();
+            var schemeEnd = text.IndexOf("://", StringComparison.Ordinal);
+
+            if (schemeEnd <= 0) return "***";
+
+            var scheme = text.Substring(0, schemeEnd);
+            var remainder = text.Substring(schemeEnd + 3);
+            var authorityEnd = remainder.IndexOfAny(new[] { '/', '?', '#' });
+
+            if (authorityEnd >= 0) remainder = remainder.Substring(0, authorityEnd);
+
+            var atIndex = remainder.LastIndexOf('@');
+
+            // The authority itself is kept: it is what makes a log line useful, and it never
+            // carries credentials.
+            return scheme + "://" + (atIndex >= 0 ? "***@" + remainder.Substring(atIndex + 1) : remainder);
         }
 
         public static bool TryParseProxyUrl(string proxyUrl, out string schema, out string host, out int port, out string username, out string password)

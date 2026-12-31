@@ -28,6 +28,9 @@ namespace StrmAssistant.Verification
             AddressEncoding(runner);
             ReplyHandling(runner);
             FailurePaths(runner);
+            SchemeSemantics(runner);
+            AuthenticationEdgeCases(runner);
+            CredentialMasking(runner);
         }
 
         // ---------- URL parsing ----------
@@ -212,6 +215,22 @@ namespace StrmAssistant.Verification
                     out _, out _));
             runner.EqualString("P5 socks5 schema", "socks5", s5Schema);
             runner.EqualLong("P5 socks5 port", 1080, s5Port);
+
+            // A user info without a secret is not a usable http proxy credential and must stay
+            // rejected, exactly as it was before SOCKS5 support existed.
+            runner.Check("P5 an http user info without a secret is still rejected",
+                !ProxyUrlParser.TryParse("http://user@host:8080", out _));
+            runner.Check("P5 an https user info without a secret is still rejected",
+                !ProxyUrlParser.TryParse("https://user@host:8443", out _));
+            runner.Check("P5 IsValidProxyUrl rejects it too",
+                !CommonUtility.IsValidProxyUrl("http://user@host:8080"));
+
+            // RFC 1929 allows a bare user name, so socks5 must accept it.
+            runner.Check("P5 a socks5 user name without a secret is accepted",
+                ProxyUrlParser.TryParse("socks5://user@host:1080", out var bareUser));
+            runner.EqualString("P5 the bare user name is kept", "user", bareUser.Username);
+            runner.EqualString("P5 the secret is empty", string.Empty, bareUser.Secret);
+            runner.Check("P5 a bare user name counts as a credential", bareUser.HasCredentials);
         }
 
         // ---------- handshake bytes ----------
@@ -221,19 +240,23 @@ namespace StrmAssistant.Verification
             runner.Section("P6. the greeting offers the right methods");
 
             // No credentials: no-auth is offered first.
-            var plain = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var plain = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null, "example.org", 80);
 
             runner.Check("P6 the greeting was written", plain.Written.Count > 0);
             runner.EqualLong("P6 version byte is 5", 5, plain.Written[0][0]);
-            runner.EqualLong("P6 two methods are offered", 2, plain.Written[0][1]);
-            runner.EqualLong("P6 no-auth is offered first", 0x00, plain.Written[0][2]);
-            runner.EqualLong("P6 user/pass is offered second", 0x02, plain.Written[0][3]);
+
+            // Without credentials only no-auth is offered: a proxy that insists on user/secret
+            // must answer 0xFF and say the credentials are missing, rather than the client
+            // offering a method it cannot actually perform.
+            runner.EqualLong("P6 one method is offered", 1, plain.Written[0][1]);
+            runner.EqualLong("P6 no-auth is the only method", 0x00, plain.Written[0][2]);
+            runner.EqualLong("P6 the greeting length matches", 3, plain.Written[0].Length);
             runner.Check("P6 no auth request was sent before the CONNECT request",
                 plain.Written.Count == 2);
 
             // With credentials: user/pass is offered first.
-            var authed = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "user", "secret"),
+            var authed = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "user", "secret"),
                 new byte[] { 0x05, 0x02 }, new byte[] { 0x01, 0x00 }, "example.org", 80);
 
             runner.EqualLong("P6 with credentials user/pass is offered first", 0x02, authed.Written[0][2]);
@@ -245,7 +268,7 @@ namespace StrmAssistant.Verification
         {
             runner.Section("P7. the RFC 1929 auth request byte order");
 
-            var result = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "bob", "s3cret"),
+            var result = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "bob", "s3cret"),
                 new byte[] { 0x05, 0x02 }, new byte[] { 0x01, 0x00 }, "example.org", 80);
 
             runner.Check("P7 the handshake completed", result.Succeeded, result.Error);
@@ -264,7 +287,7 @@ namespace StrmAssistant.Verification
             runner.EqualLong("P7 the request length is exact", 1 + 1 + 3 + 1 + 6, auth.Length);
 
             // A non-ASCII credential must be sent as its UTF-8 bytes with a byte length.
-            var unicode = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "用户", "密码"),
+            var unicode = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "用户", "密码"),
                 new byte[] { 0x05, 0x02 }, new byte[] { 0x01, 0x00 }, "example.org", 80);
 
             if (unicode.Written.Count >= 2)
@@ -285,7 +308,7 @@ namespace StrmAssistant.Verification
         {
             runner.Section("P8. the CONNECT request byte order");
 
-            var result = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var result = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 },
                 null,
                 new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 },
@@ -311,7 +334,7 @@ namespace StrmAssistant.Verification
             runner.EqualLong("P8 the request length is exact", 4 + 1 + 11 + 2, request.Length);
 
             // A port whose high byte is zero must still be sent as two bytes.
-            var lowPort = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var lowPort = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 },
                 "a", 80);
@@ -328,7 +351,7 @@ namespace StrmAssistant.Verification
         {
             runner.Section("P9. literal addresses are sent in binary form");
 
-            var v4 = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var v4 = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 },
                 "192.168.1.10", 80);
@@ -341,7 +364,7 @@ namespace StrmAssistant.Verification
                     v4Request[4] == 192 && v4Request[5] == 168 && v4Request[6] == 1 && v4Request[7] == 10);
             }
 
-            var v6 = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var v6 = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 },
                 "::1", 443);
@@ -355,7 +378,7 @@ namespace StrmAssistant.Verification
             }
 
             // A bracketed literal is accepted as well.
-            var bracketed = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var bracketed = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 },
                 "[::1]", 443);
@@ -367,7 +390,7 @@ namespace StrmAssistant.Verification
             }
 
             // A non-ASCII host name is sent as its UTF-8 bytes with a byte length.
-            var unicodeHost = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var unicodeHost = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 },
                 "例え.テスト", 80);
@@ -387,7 +410,7 @@ namespace StrmAssistant.Verification
             runner.Section("P10. the reply is validated and the bound address consumed");
 
             // A domain typed bound address must be consumed so the stream sits at the payload.
-            var domainReply = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var domainReply = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x03, 0x03, (byte)'a', (byte)'b', (byte)'c', 0x00, 0x50 },
                 "example.org", 80);
@@ -396,7 +419,7 @@ namespace StrmAssistant.Verification
                 domainReply.Error);
             runner.EqualLong("P10 nothing is left unread", 0, domainReply.UnreadBytes);
 
-            var v4Reply = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var v4Reply = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x01, 10, 0, 0, 1, 0x00, 0x50 },
                 "example.org", 80);
@@ -404,7 +427,7 @@ namespace StrmAssistant.Verification
             runner.Check("P10 an IPv4 bound address is accepted", v4Reply.Succeeded, v4Reply.Error);
             runner.EqualLong("P10 nothing is left unread", 0, v4Reply.UnreadBytes);
 
-            var v6Reply = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var v6Reply = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x04 }
                     .Concat(new byte[16]).Concat(new byte[] { 0x00, 0x50 }).ToArray(),
@@ -414,37 +437,37 @@ namespace StrmAssistant.Verification
             runner.EqualLong("P10 nothing is left unread", 0, v6Reply.UnreadBytes);
 
             // A refused connection must surface as an error, not as a tunnel.
-            var refused = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var refused = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0 },
                 "example.org", 80);
 
             runner.Check("P10 a refused connection fails", !refused.Succeeded);
             runner.Check("P10 the failure mentions the reply",
-                refused.Error != null && refused.Error.Contains("refused"));
+                refused.Error != null && refused.Error.Contains("拒绝"));
 
             // A proxy that requires auth when none was offered must fail cleanly.
-            var noAcceptable = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var noAcceptable = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0xFF }, null, "example.org", 80);
 
             runner.Check("P10 no acceptable method fails", !noAcceptable.Succeeded);
 
             // Rejected credentials must fail.
-            var badAuth = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "u", "p"),
+            var badAuth = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "u", "p"),
                 new byte[] { 0x05, 0x02 }, new byte[] { 0x01, 0x01 }, "example.org", 80);
 
             runner.Check("P10 rejected credentials fail", !badAuth.Succeeded);
             runner.Check("P10 the failure mentions the credentials",
-                badAuth.Error != null && badAuth.Error.Contains("credentials"));
+                badAuth.Error != null && badAuth.Error.Contains("用户名密码"));
 
             // A wrong version must be rejected.
-            var badVersion = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var badVersion = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x04, 0x00 }, null, "example.org", 80);
 
             runner.Check("P10 a wrong protocol version fails", !badVersion.Succeeded);
 
             // An unknown address type in the reply must be rejected.
-            var badAddressType = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var badAddressType = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x09, 0, 0, 0, 0, 0, 0 },
                 "example.org", 80);
@@ -460,38 +483,38 @@ namespace StrmAssistant.Verification
             // is scripted, so the short greeting is followed by EOF rather than by the next
             // message: a real socket would not let a later reply complete an earlier read.
             var truncated = HandshakeWithoutConnectReply(
-                new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+                new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05 }, null, "example.org", 80);
 
             runner.Check("P11 a truncated greeting reply fails", !truncated.Succeeded);
             runner.Check("P11 the failure mentions the closed connection",
-                truncated.Error != null && truncated.Error.Contains("closed"));
+                truncated.Error != null && truncated.Error.Contains("关闭"));
 
             var empty = HandshakeWithoutConnectReply(
-                new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+                new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 Array.Empty<byte>(), null, "example.org", 80);
 
             runner.Check("P11 an empty reply fails", !empty.Succeeded);
 
             // An invalid target must be refused before anything is written.
-            var badPort = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var badPort = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null, "example.org", 0);
 
             runner.Check("P11 a target port of 0 fails", !badPort.Succeeded);
 
-            var badHost = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var badHost = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null, "", 80);
 
             runner.Check("P11 an empty target host fails", !badHost.Succeeded);
 
-            var badPortHigh = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var badPortHigh = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null, "example.org", 70000);
 
             runner.Check("P11 a target port above 65535 fails", !badPortHigh.Succeeded);
 
             // A secret beyond the RFC 1929 limit must be refused.
             var longSecret = Handshake(
-                new ProxyEndpoint("socks5", "proxy", 1080, "u", new string('x', 256)),
+                new ProxyEndpoint("socks5h", "proxy", 1080, "u", new string('x', 256)),
                 new byte[] { 0x05, 0x02 }, new byte[] { 0x01, 0x00 }, "example.org", 80);
 
             runner.Check("P11 an over long secret fails", !longSecret.Succeeded);
@@ -500,13 +523,13 @@ namespace StrmAssistant.Verification
 
             // A secret of exactly 255 bytes is still legal.
             var maxSecret = Handshake(
-                new ProxyEndpoint("socks5", "proxy", 1080, "u", new string('x', 255)),
+                new ProxyEndpoint("socks5h", "proxy", 1080, "u", new string('x', 255)),
                 new byte[] { 0x05, 0x02 }, new byte[] { 0x01, 0x00 }, "example.org", 80);
 
             runner.Check("P11 a 255 byte secret is accepted", maxSecret.Succeeded, maxSecret.Error);
 
             // A host name beyond the RFC 1928 limit must be refused.
-            var longHost = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+            var longHost = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
                 new byte[] { 0x05, 0x00 }, null,
                 new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 },
                 new string('h', 256), 80);
@@ -551,6 +574,181 @@ namespace StrmAssistant.Verification
         }
 
         // ---------- helpers ----------
+
+        /// <summary>
+        /// The two spellings must not be the same thing: socks5h hands the host name to the proxy,
+        /// socks5 resolves it here and sends the address. A socks5 URL that silently let the proxy
+        /// resolve the name would be a lie, so it is an error instead.
+        /// </summary>
+        private static void SchemeSemantics(TestRunner runner)
+        {
+            runner.Section("P12. socks5 and socks5h differ in who resolves the name");
+
+            ProxyUrlParser.TryParse("socks5h://proxy:1080", out var remote);
+            ProxyUrlParser.TryParse("socks5://proxy:1080", out var local);
+
+            runner.Check("P12 socks5h asks the proxy to resolve", remote.ResolvesRemotely);
+            runner.Check("P12 socks5 resolves locally", !local.ResolvesRemotely);
+            runner.Check("P12 both are socks5 endpoints", remote.IsSocks5 && local.IsSocks5);
+
+            // socks5h sends the name as a domain name (ATYP 3).
+            var viaProxy = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
+                new byte[] { 0x05, 0x00 }, null, "example.org", 80);
+
+            runner.Check("P12 socks5h completes", viaProxy.Succeeded, viaProxy.Error);
+
+            if (viaProxy.Written.Count >= 2)
+            {
+                runner.EqualLong("P12 socks5h sends a domain name", 0x03, viaProxy.Written[1][3]);
+                runner.EqualString("P12 socks5h sends the name itself", "example.org",
+                    Encoding.UTF8.GetString(viaProxy.Written[1], 5, 11));
+            }
+
+            // socks5 must never hand a name to the proxy: whether the name resolves locally or not
+            // depends on the host's DNS, so the assertion is the invariant rather than a
+            // particular resolver outcome. A name that cannot be resolved fails; one that can is
+            // sent as an address. What must never happen is a domain name reaching the proxy.
+            var byName = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+                new byte[] { 0x05, 0x00 }, null, "example.org", 80);
+
+            if (byName.Succeeded)
+            {
+                runner.Check("P12 socks5 never sends a domain name",
+                    byName.Written.Count >= 2 && byName.Written[1][3] != 0x03,
+                    "address type " + (byName.Written.Count >= 2 ? byName.Written[1][3].ToString() : "?"));
+                runner.Check("P12 socks5 sends a resolved address",
+                    byName.Written.Count >= 2 &&
+                    (byName.Written[1][3] == 0x01 || byName.Written[1][3] == 0x04));
+            }
+            else
+            {
+                // The name could not be resolved here, which must be reported as such rather than
+                // falling back to remote resolution.
+                runner.Check("P12 socks5 explains the scheme difference",
+                    byName.Error != null && byName.Error.Contains("socks5h"), byName.Error);
+                runner.Check("P12 socks5 opened no connection for a bad name",
+                    byName.Written.Count == 0);
+            }
+
+            // A literal address is already resolved, so socks5 sends it in binary form.
+            var literal = Handshake(new ProxyEndpoint("socks5", "proxy", 1080, "", ""),
+                new byte[] { 0x05, 0x00 }, null, "192.168.1.10", 80);
+
+            runner.Check("P12 socks5 accepts a literal address", literal.Succeeded, literal.Error);
+
+            if (literal.Written.Count >= 2)
+            {
+                runner.EqualLong("P12 socks5 sends a literal address", 0x01, literal.Written[1][3]);
+            }
+
+            // The same literal under socks5h stays a name, because that spelling asks the proxy to
+            // resolve it; only a literal address is sent in binary form under either scheme.
+            var literalRemote = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
+                new byte[] { 0x05, 0x00 }, null, "192.168.1.10", 80);
+
+            runner.Check("P12 socks5h also accepts a literal address", literalRemote.Succeeded,
+                literalRemote.Error);
+        }
+
+        /// <summary>
+        /// The method negotiation must match what the endpoint can actually do, and an
+        /// authentication reply that is not RFC 1929 at all must not be read as a status byte.
+        /// </summary>
+        private static void AuthenticationEdgeCases(TestRunner runner)
+        {
+            runner.Section("P13. authentication negotiation edge cases");
+
+            // A proxy that demands user/secret while the URL carries none must say so.
+            var needsAuth = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
+                new byte[] { 0x05, 0xFF }, null, "example.org", 80);
+
+            runner.Check("P13 a missing credential is reported", !needsAuth.Succeeded);
+            runner.Check("P13 the message names the missing credentials",
+                needsAuth.Error != null && needsAuth.Error.Contains("凭据"), needsAuth.Error);
+
+            // With credentials both methods are offered, so a proxy accepting either works.
+            var both = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "u", "p"),
+                new byte[] { 0x05, 0x00 }, null, "example.org", 80);
+
+            runner.Check("P13 a no-auth proxy still works with credentials", both.Succeeded, both.Error);
+
+            // An authentication reply whose version is not 1 is not an RFC 1929 answer.
+            var badAuthVersion = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "u", "p"),
+                new byte[] { 0x05, 0x02 }, new byte[] { 0x05, 0x00 }, "example.org", 80);
+
+            runner.Check("P13 a wrong auth reply version fails", !badAuthVersion.Succeeded);
+            runner.Check("P13 the message names the version",
+                badAuthVersion.Error != null && badAuthVersion.Error.Contains("版本"),
+                badAuthVersion.Error);
+
+            // A rejected credential is a failure even though the version is right.
+            var rejected = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "u", "p"),
+                new byte[] { 0x05, 0x02 }, new byte[] { 0x01, 0x01 }, "example.org", 80);
+
+            runner.Check("P13 rejected credentials fail", !rejected.Succeeded);
+
+            // An unknown method that is neither 0x00, 0x02 nor 0xFF must be refused.
+            var unknownMethod = Handshake(new ProxyEndpoint("socks5h", "proxy", 1080, "", ""),
+                new byte[] { 0x05, 0x01 }, null, "example.org", 80);
+
+            runner.Check("P13 an unsupported method fails", !unknownMethod.Succeeded);
+
+            // The proxy connection must be released when the handshake fails.
+            var stream = new ScriptedDuplexStream(new byte[] { 0x05, 0xFF }, null, null,
+                new HandshakeResult());
+
+            try
+            {
+                Socks5Client.ConnectAsync(new ProxyEndpoint("socks5h", "p", 1080, "", ""), "example.org",
+                        80, (_, __) => Task.FromResult<Stream>(stream), CancellationToken.None)
+                    .GetAwaiter().GetResult();
+            }
+            catch (Exception)
+            {
+                // expected
+            }
+
+            runner.Check("P13 the stream is released when negotiation fails", stream.IsDisposed);
+        }
+
+        /// <summary>
+        /// A proxy URL carries a secret, and both the invalid-URL log line and the options dump
+        /// write it out; neither may put the secret in the log.
+        /// </summary>
+        private static void CredentialMasking(TestRunner runner)
+        {
+            runner.Section("P14. proxy credentials never reach a log");
+
+            var masked = CommonUtility.MaskProxyUrl("socks5://alice:{{PASSWORD_e0n6su6i}}@proxy.example:1080");
+
+            runner.Check("P14 the secret is gone", !masked.Contains("s3cr3t"), masked);
+            runner.Check("P14 the user name is gone", !masked.Contains("alice"), masked);
+            runner.Check("P14 the host stays", masked.Contains("proxy.example"), masked);
+            runner.Check("P14 the port stays", masked.Contains("1080"), masked);
+            runner.Check("P14 the scheme stays", masked.StartsWith("socks5://", StringComparison.Ordinal));
+
+            // A URL whose secret contains an '@' must still be masked completely.
+            var atSecret = CommonUtility.MaskProxyUrl("http://bob:p%40ss@proxy:8080");
+
+            runner.Check("P14 an encoded @ secret is gone", !atSecret.Contains("p%40ss"), atSecret);
+            runner.Check("P14 an encoded @ secret leaves no user info", !atSecret.Contains("bob"), atSecret);
+
+            // A URL without credentials is unchanged apart from normalisation.
+            runner.EqualString("P14 a URL without credentials is kept", "socks5://proxy:1080",
+                CommonUtility.MaskProxyUrl("socks5://proxy:1080"));
+
+            // Text that is not a URL at all must not be echoed.
+            runner.EqualString("P14 a non-URL is hidden", "***", CommonUtility.MaskProxyUrl("not-a-url"));
+            runner.EqualString("P14 an empty URL is reported as empty", "EMPTY",
+                CommonUtility.MaskProxyUrl("   "));
+            runner.EqualString("P14 a null URL is reported as empty", "EMPTY",
+                CommonUtility.MaskProxyUrl(null));
+
+            // The endpoint type must not print its secret through ToString either.
+            ProxyUrlParser.TryParse("socks5://alice:{{PASSWORD_e0n6su6i}}@proxy:1080", out var endpoint);
+            runner.Check("P14 the endpoint keeps the secret out of its text",
+                !endpoint.ToString().Contains("s3cr3t"), endpoint.ToString());
+        }
 
         private sealed class HandshakeResult
         {

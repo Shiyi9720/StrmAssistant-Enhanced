@@ -25,9 +25,11 @@ namespace StrmAssistant.Verification
             BarWithHighlightIsRejected(runner);
             MinContentGuard(runner);
             CropFilterAndDimensions(runner);
+            OddBarsStayInsideTheImage(runner);
+            DarkSceneIsNotMistakenForABar(runner);
             SmallAndInvalidImages(runner);
             DefaultsAndOptions(runner);
-            BmpRoundTrip(runner);
+            RawLuminanceFrame(runner);
         }
 
         // ---------- builders ----------
@@ -296,6 +298,116 @@ namespace StrmAssistant.Verification
             runner.Check("K10 the height is even", crop.Height % 2 == 0);
         }
 
+        /// <summary>
+        /// Rounding the kept rectangle down to even numbers removes one pixel, which must be taken
+        /// from the far side. Taking it from the near side instead would move the rectangle one
+        /// pixel past the end of the picture, so the filter would ask for pixels that do not
+        /// exist. These odd bar widths and heights are the cases that trigger the rounding.
+        /// </summary>
+        private static void OddBarsStayInsideTheImage(TestRunner runner)
+        {
+            runner.Section("K10b. odd bar sizes keep the rectangle inside the picture");
+
+            // Odd bars on every side: the kept area is odd on both axes and gets rounded down.
+            var image = BuildVaryingContent(21, 11, 15, 9, 4);
+            var crop = BlackBarDetector.Detect(image, new BlackBarOptions());
+
+            runner.Check("K10b bars are found", crop.HasBars);
+            runner.Check("K10b the width is even", crop.Width % 2 == 0);
+            runner.Check("K10b the height is even", crop.Height % 2 == 0);
+
+            runner.Check("K10b the rectangle stays inside the image",
+                crop.X >= 0 && crop.Y >= 0 &&
+                crop.X + crop.Width <= Width &&
+                crop.Y + crop.Height <= Height,
+                "x=" + crop.X + " y=" + crop.Y + " w=" + crop.Width + " h=" + crop.Height);
+
+            // The reported sides must add up to the original size, so nothing is silently lost.
+            runner.EqualLong("K10b the sides add up to the width", Width, crop.Left + crop.Width + crop.Right);
+            runner.EqualLong("K10b the sides add up to the height", Height, crop.Top + crop.Height + crop.Bottom);
+
+            // The offset must be exactly the near side, not one pixel more.
+            runner.EqualLong("K10b the x offset is the left bar", 15, crop.X);
+            runner.EqualLong("K10b the y offset is the top bar", 21, crop.Y);
+
+            // A single odd bar on one axis only.
+            var oddBottom = BuildVaryingContent(0, 13, 0, 0, 4);
+            var oddCrop = BlackBarDetector.Detect(oddBottom, new BlackBarOptions());
+
+            runner.Check("K10b an odd bottom bar is found", oddCrop.HasBars);
+            runner.Check("K10b its rectangle stays inside the image",
+                oddCrop.Y >= 0 && oddCrop.Y + oddCrop.Height <= Height,
+                "y=" + oddCrop.Y + " h=" + oddCrop.Height);
+            runner.EqualLong("K10b its sides add up to the height", Height,
+                oddCrop.Top + oddCrop.Height + oddCrop.Bottom);
+
+            // The minimum content guard must never be bypassed by the rounding.
+            var guard = BlackBarDetector.Detect(image, new BlackBarOptions { MinContentPercent = 99 });
+
+            runner.Check("K10b the content guard still applies", !guard.HasBars);
+        }
+
+        /// <summary>
+        /// A night scene has a low mean luminance just like a bar, so the variance and dark pixel
+        /// ratio are what must keep it from being cropped. The scan also stops at the first row
+        /// that is not a bar, so a dark band in the middle of the picture is never reached.
+        /// </summary>
+        private static void DarkSceneIsNotMistakenForABar(TestRunner runner)
+        {
+            runner.Section("K10c. a dark scene is not a bar");
+
+            // A uniformly very dark frame with a little variation: low mean, but not a uniform bar.
+            var pixels = new byte[Width * Height];
+
+            for (var y = 0; y < Height; y++)
+            {
+                for (var x = 0; x < Width; x++)
+                {
+                    pixels[y * Width + x] = (byte)(6 + ((x * 7 + y * 11) % 14));
+                }
+            }
+
+            var darkScene = new LuminanceImage(pixels, Width, Height, Width);
+            var crop = BlackBarDetector.Detect(darkScene, new BlackBarOptions());
+
+            runner.Check("K10c a dark scene is not cropped", !crop.HasBars);
+
+            // A dark band in the middle must not be reached, because the scan stops at the first
+            // row that is not a bar.
+            var banded = new byte[Width * Height];
+
+            for (var y = 0; y < Height; y++)
+            {
+                for (var x = 0; x < Width; x++)
+                {
+                    var inBand = y >= 50 && y < 70;
+                    banded[y * Width + x] = inBand ? (byte)2 : (byte)(90 + ((x * 3 + y * 5) % 120));
+                }
+            }
+
+            var bandedImage = new LuminanceImage(banded, Width, Height, Width);
+            var bandedCrop = BlackBarDetector.Detect(bandedImage, new BlackBarOptions());
+
+            runner.Check("K10c a dark band in the middle is not cropped", !bandedCrop.HasBars);
+
+            // A row with a single bright highlight is not a bar either.
+            var highlighted = new byte[Width * Height];
+
+            for (var y = 0; y < Height; y++)
+            {
+                for (var x = 0; x < Width; x++)
+                {
+                    var inBar = y < 20;
+                    highlighted[y * Width + x] = inBar && x == Width / 2 ? (byte)200 : (byte)(inBar ? 4 : 120);
+                }
+            }
+
+            var highlightedImage = new LuminanceImage(highlighted, Width, Height, Width);
+            var highlightedCrop = BlackBarDetector.Detect(highlightedImage, new BlackBarOptions());
+
+            runner.Check("K10c a bar row with a bright highlight is rejected", !highlightedCrop.HasBars);
+        }
+
         private static void SmallAndInvalidImages(TestRunner runner)
         {
             runner.Section("K11. images too small to judge are left alone");
@@ -347,52 +459,71 @@ namespace StrmAssistant.Verification
             runner.Check("K12 a raised threshold detects them", lenient.HasBars);
         }
 
-        private static void BmpRoundTrip(TestRunner runner)
+        /// <summary>
+        /// The production path reads a raw single channel frame straight from the encoder, whose
+        /// length must equal width * height exactly. These checks pin the contract the reader
+        /// relies on: a frame of the right size decodes to the same bar layout, and a buffer of
+        /// the wrong size is rejected by <see cref="LuminanceImage"/> instead of being read as a
+        /// picture.
+        /// </summary>
+        private static void RawLuminanceFrame(TestRunner runner)
         {
-            runner.Section("K13. the in-process BMP decoder");
+            runner.Section("K13. the raw luminance frame the encoder produces");
 
-            // A 24 bit BMP of the letterbox image must decode back to the same bar layout.
-            var rgb = new byte[Width * Height * 3];
+            var pixels = new byte[Width * Height];
 
             for (var y = 0; y < Height; y++)
             {
                 for (var x = 0; x < Width; x++)
                 {
                     var inBar = y < 20 || y >= Height - 20;
-                    var value = inBar ? (byte)4 : (byte)(90 + ((x * 3 + y * 5) % 120));
-                    var offset = (y * Width + x) * 3;
-
-                    rgb[offset] = value;
-                    rgb[offset + 1] = value;
-                    rgb[offset + 2] = value;
+                    pixels[y * Width + x] = inBar ? (byte)4 : (byte)(90 + ((x * 3 + y * 5) % 120));
                 }
             }
 
-            var bmp = BmpDecoder.Encode(rgb, Width, Height, 3);
-            var decoded = BmpDecoder.Decode(bmp);
+            // The frame the reader builds: stride equals width, exactly width * height bytes.
+            var frame = new LuminanceImage(pixels, Width, Height, Width);
 
-            runner.Check("K13 the BMP decodes", decoded != null);
+            runner.EqualLong("K13 the frame width", Width, frame.Width);
+            runner.EqualLong("K13 the frame height", Height, frame.Height);
+            runner.EqualLong("K13 the frame stride equals the width", Width, frame.Stride);
 
-            if (decoded == null) return;
+            var crop = BlackBarDetector.Detect(frame, new BlackBarOptions());
 
-            runner.EqualLong("K13 the width survives", Width, decoded.Width);
-            runner.EqualLong("K13 the height survives", Height, decoded.Height);
+            runner.Check("K13 the raw frame still shows the bars", crop.HasBars);
+            runner.EqualLong("K13 the top bar is found", 20, crop.Top);
+            runner.EqualLong("K13 the bottom bar is found", 20, crop.Bottom);
 
-            var crop = BlackBarDetector.Detect(decoded, new BlackBarOptions());
+            // A buffer shorter than the frame it claims to be must be refused.
+            var truncated = false;
 
-            runner.Check("K13 the decoded image still shows the bars", crop.HasBars);
-            runner.EqualLong("K13 the top bar survives the round trip", 20, crop.Top);
-            runner.EqualLong("K13 the bottom bar survives the round trip", 20, crop.Bottom);
+            try
+            {
+                new LuminanceImage(new byte[Width * Height - 1], Width, Height, Width);
+            }
+            catch (ArgumentException)
+            {
+                truncated = true;
+            }
 
-            // Malformed input must be rejected rather than misread.
-            runner.Check("K13 a null buffer is rejected", BmpDecoder.Decode(null) is null);
-            runner.Check("K13 an empty buffer is rejected", BmpDecoder.Decode(Array.Empty<byte>()) is null);
-            runner.Check("K13 a JPEG is rejected",
-                BmpDecoder.Decode(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }) is null);
-            runner.Check("K13 a PNG is rejected",
-                BmpDecoder.Decode(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }) is null);
-            runner.Check("K13 a truncated BMP is rejected",
-                BmpDecoder.Decode(new byte[] { 0x42, 0x4D, 0, 0, 0, 0 }) is null);
+            runner.Check("K13 a short frame is rejected", truncated);
+
+            // A stride narrower than the width would read rows out of bounds.
+            var badStride = false;
+
+            try
+            {
+                new LuminanceImage(pixels, Width, Height, Width - 1);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                badStride = true;
+            }
+
+            runner.Check("K13 a stride below the width is rejected", badStride);
+
+            runner.Check("K13 a null frame yields no crop",
+                !BlackBarDetector.Detect(null, new BlackBarOptions()).HasBars);
         }
     }
 }

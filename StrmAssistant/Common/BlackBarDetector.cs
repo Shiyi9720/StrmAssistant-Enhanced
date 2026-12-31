@@ -240,25 +240,36 @@ namespace StrmAssistant.Common
             if (top + bottom >= image.Height) return empty;
             if (left + right >= image.Width) return empty;
 
+            if (top == 0 && bottom == 0 && left == 0 && right == 0) return empty;
+
             var width = image.Width - left - right;
             var height = image.Height - top - bottom;
 
             // Keep the rectangle even on both axes, matching the existing crop filters, and never
-            // smaller than two pixels.
-            width = Math.Max(2, width & ~1);
-            height = Math.Max(2, height & ~1);
+            // smaller than two pixels. The extra pixel removed by rounding down is taken from the
+            // far side, so the kept area stays inside the picture instead of growing past it.
+            var evenWidth = Math.Max(2, width & ~1);
+            var evenHeight = Math.Max(2, height & ~1);
 
-            if (top == 0 && bottom == 0 && left == 0 && right == 0) return empty;
+            if (evenWidth < width) right += width - evenWidth;
+            if (evenHeight < height) bottom += height - evenHeight;
+
+            // Rounding must never leave the rectangle outside the picture or reach zero.
+            if (evenWidth <= 0 || evenHeight <= 0 || left + evenWidth > image.Width ||
+                top + evenHeight > image.Height)
+            {
+                return empty;
+            }
 
             // Refuse a crop that would throw away most of the picture: a genuinely dark frame must
             // stay as it is rather than being cut down to a sliver.
-            var keptArea = (long)width * height;
+            var keptArea = (long)evenWidth * evenHeight;
             var totalArea = (long)image.Width * image.Height;
             var minimumPercent = Math.Max(1, Math.Min(100, options.MinContentPercent));
 
             if (keptArea * 100 < totalArea * minimumPercent) return empty;
 
-            return new BlackBarCrop(left, top, width, height, top, bottom, left, right);
+            return new BlackBarCrop(left, top, evenWidth, evenHeight, top, bottom, left, right);
         }
 
         private static int CountBarRows(LuminanceImage image, BlackBarOptions options, bool fromTop)
