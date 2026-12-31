@@ -59,6 +59,7 @@ namespace StrmAssistant.Verification
             RunGroup(runner, "J16ProxyContentType", J16ProxyContentTypeTests.Run);
             RunGroup(runner, "Socks5", Socks5Tests.Run);
             RunGroup(runner, "Socks5EndToEnd", Socks5EndToEndTests.Run);
+            RunGroup(runner, "Socks5RealProxy", Socks5RealProxyTests.Run);
             RunGroup(runner, "BlackBar", BlackBarTests.Run);
             RunGroup(runner, "QueueDispatch", QueueDispatchTests.Run);
             RunGroup(runner, "WorkerStopSignal", WorkerStopSignalTests.Run);
