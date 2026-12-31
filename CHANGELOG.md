@@ -1,8 +1,35 @@
 # 更新日志
 
-## 未发布
+## 1.1.8
 
-在 c70d377 引入的三项功能（TheOtherDB 第四源、socks5 代理、截图黑边裁剪）之上做代码审查后的修正。三项功能仍为独立开关且默认关闭。
+新增 TheOtherDB 片头片尾第四源、socks5 代理与截图黑边自动裁剪（c70d377 引入），并修复严格代码审查发现的问题。三项功能均为独立开关且默认关闭，升级不改变既有行为。
+
+**TheOtherDB 片头片尾第四源（默认关闭）**
+- 按官方文档契约实现 `POST https://playback.theotherdb.org/api/metadata`，读取无需密钥，可选播放密钥以 Bearer 发送
+- 按 TMDB id 索引（IntroDb / SkipDB 按 IMDb id）；仅 intro / credits 映射到标记模型，chapter 等类型忽略
+- 时间戳为整秒，转毫秒只做一次；`time_end` 为空表示延续到片尾
+- 源顺序可配置：IntroDb 固定 1/2，SkipDB 默认 3，本源默认 4，默认顺序与升级前完全一致；失败自动降级并记中文日志
+
+**socks5 代理（默认关闭）**
+- netstandard2.1 无 SocketsHttpHandler，自写 RFC 1928 / 1929 握手，不引入第三方依赖
+- `socks5://` 由本机解析目标主机名后把地址交给代理；`socks5h://` 把主机名交给代理解析
+- 支持用户名密码认证；握手与连接代理均有 30 秒上限，超时抛中文错误
+- 代理地址中的凭据不会写入日志；http/https 代理路径不变
+
+**截图黑边自动裁剪（默认关闭）**
+- 自行按行/列亮度均值、方差与暗像素占比判定，不依赖 ffmpeg cropdetect
+- 顺序：先裁黑边，再做 16:9 / 2:3 比例校正
+- 仅作用于章节截图；BIF 缩略图容器由 Emby 直接写入，插件无法逐帧处理，不在裁剪范围内
+
+**修复（审查发现）**
+- 主插件此前从未真正编译通过（`TodbOptions` / `SkipDbOptions` 缺 `using System.ComponentModel`，26 个错误）；现已编译产出 `StrmAssistantLite.dll`
+- 黑边裁剪在真实 Emby 上会静默失效：原实现向图像处理器请求 BMP，而 Emby 的 Skia 编码器只声明 Webp/Jpg/Png，不输出 BMP；改为由编码器输出单通道 raw 帧并严格校验像素数量
+- 黑边保留矩形取偶数时可能越出图片边界，现在远侧同步补偿并校验矩形在图内
+- socks5 与 socks5h 原先实现相同；无凭据时仍提供 user/pass 方式；认证应答未校验版本；代理 socket 每次请求都会泄漏
+- 代理凭据原样写入日志，新增 `CommonUtility.MaskProxyUrl` 脱敏
+- 只有用户名没有密码的 http/https 代理地址恢复为无效
+- 按时长挑选版本时 `Math.Abs` 计算 long 差值会溢出，改为十进制运算
+- 源降级到下一个源时补上中文日志
 
 **修复：主插件首次真正编译通过**
 - `TodbOptions` / `SkipDbOptions` 缺 `using System.ComponentModel`，`DisplayName` / `Description` 无法解析，主插件此前从未编译过（26 个错误）。补上后 `dotnet build` 通过并产出 `StrmAssistantLite.dll`
@@ -37,7 +64,7 @@
 - 撤回「BIF 缩略图也裁黑边」的说法：BIF 容器由 Emby 自己写入，插件没有逐帧处理的机会，该项未实现且不可行
 - README 补充 socks5/socks5h 语义、TheOtherDB 索引方式、黑边裁剪的作用范围
 
-测试：1463 passed, 0 failed, 1 skipped
+测试：1491 passed, 0 failed, 1 skipped（含 socks5 真实代理端到端 R1–R4）
 
 ## 1.1.7
 
